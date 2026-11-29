@@ -8,7 +8,7 @@
   const uniqueCompleted=()=>{const m=new Map();for(const x of state.tables.Allenamenti.filter(isTraining))m.set(x.data,x);return[...m.values()]};
   const lastDays=(count=7)=>Array.from({length:count},(_,i)=>shiftDate(localDate(),i-count+1));
   const mSteps=()=>{const map=new Map();for(const x of state.tables.Misure||[])if(n(x.passi_giornalieri)>0)map.set(x.data,Math.max(n(x.passi_giornalieri),n(map.get(x.data))));return map};
-  let coachEngine=null,athleticEngine=null,profileDays=30,trackerEngine=null,selectedPeriod="week",confirmedPlans=[],loadEvidence={rows:[],available:false,sheetId:null,at:0,status:'idle',error:''},loadFlight=null;
+  let stepEngine=null,stepRemote={sheet:null,rows:{},status:'idle',at:0},stepFlight=null,coachEngine=null,athleticEngine=null,profileDays=30,trackerEngine=null,selectedPeriod="week",confirmedPlans=[],loadEvidence={rows:[],available:false,sheetId:null,at:0,status:'idle',error:''},loadFlight=null;
   let loadModule=null;
   window.cut30SetConfirmedPlans=rows=>{confirmedPlans=Array.isArray(rows)?rows:[];};
   window.cut30SetLoadEvidence=(rows,at,sheetId)=>{
@@ -54,9 +54,28 @@
   window.cut30RefreshLoadEvidence=()=>loadMuscleHistory({force:true});
   window.cut30CoachPolicyFor=day=>coachEngine?.policyFor(state.tables.Config||[],day)||null;
   window.cut30CoachProgram=day=>window.cut30CoachPolicyFor(day)?coachEngine.policyProgram(day):null;
+  async function refreshSteps(force=false){
+    if(!stepEngine)return;
+    const sheet=state.prefs?.sheetId;
+    if(stepRemote.sheet!==sheet)stepRemote={sheet,rows:{},status:'idle',at:0};
+    if(!token||Date.now()>tokenExpires-30000){stepRemote.status='disconnected';redrawCoverage();return;}
+    if(stepFlight?.sheet===sheet)return stepFlight.promise;
+    if(!force&&stepRemote.at&&Date.now()-stepRemote.at<60000)return;
+    const started=Date.now();stepRemote.status='loading';
+    const sources={Misure:["'Misure'!A:F",['id','data','passi_giornalieri']],Allenamenti:["'Allenamenti'!A:M",['id','data','passi_tapis']],CardioSegmenti:["'CardioSegmenti'!A:O",['id','data','numero_segmento','modalita','passi_tapis']]};
+    const promise=(async()=>{
+      const results=await Promise.allSettled(Object.entries(sources).map(async ([key,[range,required]])=>{const r=await googleApi('/values/'+encodeURIComponent(range)+'?valueRenderOption=UNFORMATTED_VALUE');return [key,stepEngine.parseStepRows(r.values||[],required)];}));
+      if(sheet!==state.prefs?.sheetId)return;
+      const rows={...stepRemote.rows};let success=0;
+      for(const result of results)if(result.status==='fulfilled'){const [key,values]=result.value;rows[key]=values;success++;}
+      stepRemote={sheet,rows,status:success===3?'ready':success?'partial':'error',at:started};
+    })().finally(()=>{if(stepFlight?.sheet===sheet)stepFlight=null;redrawCoverage();});
+    stepFlight={sheet,promise};return promise;
+  }
+  window.cut30RefreshSteps=()=>refreshSteps(true);
   function aggregates(period=selectedPeriod,asOf=localDate()){
     if(!trackerEngine)return null;
-    return trackerEngine.buildPeriodTracker({today:asOf,period,tables:state.tables,coachPolicyFor:window.cut30CoachPolicyFor,confirmedPlans,cardioEvidence:cardioEvidence.sheetId===state.prefs?.sheetId?cardioEvidence:null,loadEvidence:loadEvidence.sheetId===state.prefs?.sheetId?loadEvidence:{rows:[],available:false},programFor,targetsFor,stepsGoal:Number((state.tables.Config||[]).find(r=>r.chiave==="passi_giorno")?.valore)||12000,weeklyCardioGoal:Number((state.tables.Config||[]).find(r=>r.chiave==="obiettivo_cardio_sett")?.valore)||300});
+    return trackerEngine.buildPeriodTracker({today:asOf,period,tables:state.tables,coachPolicyFor:window.cut30CoachPolicyFor,stepEvidence:stepRemote.sheet===state.prefs?.sheetId?stepRemote.rows:null,confirmedPlans,cardioEvidence:cardioEvidence.sheetId===state.prefs?.sheetId?cardioEvidence:null,loadEvidence:loadEvidence.sheetId===state.prefs?.sheetId?loadEvidence:{rows:[],available:false},programFor,targetsFor,stepsGoal:Number((state.tables.Config||[]).find(r=>r.chiave==="passi_giorno")?.valore)||12000,weeklyCardioGoal:Number((state.tables.Config||[]).find(r=>r.chiave==="obiettivo_cardio_sett")?.valore)||300});
   }
   const display=(v,unit='')=>v===null||v===undefined?'—':tFmt(v,Number.isInteger(v)?0:1)+unit;
   const periodLabel=a=>a.period==='day'?'Oggi':a.period==='week'?'Settimana corrente':'Mese corrente';
@@ -124,6 +143,14 @@
     const coords=[[202,20],[349,113],[301,310],[103,310],[55,113]];
     const labels=AXES.map((axis,i)=>'<text class="cx-radar-label" x="'+coords[i][0]+'" y="'+coords[i][1]+'" text-anchor="middle">'+axis.short+'</text>').join("");
     return '<svg class="cx-radar-svg" viewBox="0 0 404 340" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Radar del periodo: passi, esercizi, durata, cardio, costanza"><g>'+grid+shape+axes+labels+'</g></svg>';
+  }
+  function stepDetail(a){
+    const m=a.metrics.steps,status=stepRemote.sheet===state.prefs?.sheetId?stepRemote.status:'idle';
+    const labels={daily:'Totale giornaliero',segments:'Segmenti tapis',workout:'Diario allenamento',missing:'Non registrato'};
+    const statuses={ready:'Fonti sincronizzate',partial:'Alcune fonti non disponibili',error:'Lettura cloud non riuscita',disconnected:'Google non collegato: dati locali',loading:'Aggiornamento in corso',idle:'In attesa di sincronizzazione'};
+    return '<section class="cx-card step-detail"><div class="cx-head"><div><span class="cx-kicker">'+h(a.start)+' / '+h(a.end)+'</span><h2>Passi registrati</h2></div><button class="btn btn-quiet btn-sm" type="button" data-step-refresh>↻ Aggiorna</button></div><div class="step-total"><strong>'+display(m.actual)+'</strong><span> / '+display(m.full)+'</span></div>'+ (m.actual===null?'<p>Nessun dato nel periodo selezionato: non equivale a zero passi.</p>': '<p>'+Math.round(m.actual/m.full*100)+'% del target del periodo'+(m.partial?' · minimo documentato':'')+'</p>')+
+      '<p class="fit-caption">'+h(statuses[status]||statuses.idle)+' · '+a.stepDays+'/'+a.elapsedDays+' giorni con dato · '+(a.stepFullDays??0)+' totali giornalieri.</p>'+
+      '<details><summary>Dettaglio e sorgenti giornaliere</summary>'+a.daily.filter(d=>d.active).map(d=>'<div class="step-day"><span>'+h(d.date)+'<small>'+h(labels[d.stepSource]||labels.missing)+'</small></span><b>'+display(d.steps)+'</b></div>').join('')+'</details><p class="fit-caption">Il totale giornaliero include il tapis: non sommiamo i due valori. Per completare la misura, registra il totale del dispositivo in Progressi.</p><a class="cx-link" href="#progress" data-nav="progress">Registra passi giornalieri</a></section>';
   }
   function radarCard(a){
     const m=Object.values(a.metrics);
@@ -240,10 +267,10 @@
   function fullDashboard(){
     const a=aggregates();
     if(!a)return '<div class="cx-page fit-dashboard">'+xpBanner()+'<section class="cx-card">Caricamento obiettivi…</section></div>';
-    return '<div class="cx-page cx-dashboard fit-dashboard">'+xpBanner()+ringsCard(a)+fitStats(a)+fitToday()+weekCard(a)+coachCard()+profileCard()+
+    return '<div class="cx-page cx-dashboard fit-dashboard">'+xpBanner()+ringsCard(a)+stepDetail(a)+fitStats(a)+fitToday()+weekCard(a)+coachCard()+profileCard()+
       '<details class="fit-disclosure" open><summary>Copertura muscolare</summary>'+muscleSummary(a)+'</details>'+
       '<details class="fit-disclosure"><summary>Nutrizione</summary>'+periodNutrition(a)+'</details>'+
-      '<details class="fit-disclosure fit-analytics"><summary>Analisi e previsioni</summary>'+radarCard(a)+dailyPlanCard(a)+'</details></div>';
+      '<details class="fit-disclosure fit-analytics"><summary>Analisi e previsioni</summary>' +radarCard(a)+dailyPlanCard(a)+'</details></div>';
   }
   function anatomySvg(groups,small=false){
     const val=g=>groups[g]?.displayPercent??null;
@@ -330,7 +357,7 @@
   renderProgress=function(){
     const a=aggregates(),base=nativeProgress();
     if(!a)return base+xpCard();
-    return '<div class="cx-section-lead"><div><span class="cx-kicker">PERFORMANCE / TRACK</span><h2>Progressi</h2><p>Volume registrato, peso corporeo e aderenza al piano.</p></div></div>' +xpCard()+coachCard()+profileCard()+periodSelector(a)+muscleSummary(a)+radarCard(a)+base+'<details class="cx-card cx-report-details"><summary>Dettaglio giorno per giorno</summary>'+dailyPlanCard(a)+'</details>';
+    return '<div class="cx-section-lead"><div><span class="cx-kicker">PERFORMANCE / TRACK</span><h2>Progressi</h2><p>Volume registrato, peso corporeo e aderenza al piano.</p></div></div>' +xpCard()+coachCard()+profileCard()+periodSelector(a)+muscleSummary(a) +radarCard(a)+stepDetail(a)+base+'<details class="cx-card cx-report-details"><summary>Dettaglio giorno per giorno</summary>'+dailyPlanCard(a)+'</details>';
   };
   render=function(){
     const ok=originalRender();if(ok===false)return false;
@@ -378,6 +405,7 @@
     document.addEventListener('click',e=>{const day=e.target.closest('[data-profile-days]');if(day){e.preventDefault();profileDays=Number(day.dataset.profileDays);render();return;}if(!e.target.closest('[data-coach-accept]'))return;e.preventDefault();const r=coachingReview()?.review;if(r?.status!=='advance'||!r.proposal)return;if(!confirm('Confermare il nuovo target dal '+r.effective+'? Gli obiettivi passati non cambieranno.'))return;putCfg(coachEngine.POLICY_PREFIX+r.effective,JSON.stringify(r.proposal));render();toast('Nuova sfida programmata');},true);
     document.addEventListener('submit',e=>{if(e.target.id!=='fit-cal-form')return;e.preventDefault();e.stopImmediatePropagation();const profile=new FormData(e.target).get('profile');if(!['restart','regular','experienced','advanced'].includes(profile))return;if(cfg('cut30_level_baseline_v1')&&!confirm('Modificare il profilo di partenza? Gli XP acquisiti restano invariati.'))return;putCfg('cut30_level_baseline_v1',JSON.stringify({version:1,profile,date:localDate()}));levelCache=null;render();toast('Profilo salvato · sincronizza con Google Sheets');},true);
     document.addEventListener("click",e=>{
+      if(e.target.closest('[data-step-refresh]')){e.preventDefault();refreshSteps(true);return;}
       const archiveBtn=e.target.closest('[data-xp-archive]');if(archiveBtn){e.preventDefault();saveExperienceArchive(true);return;}
       const levelRetry=e.target.closest('[data-level-retry]');if(levelRetry){e.preventDefault();levelCache=null;loadLevelEngine(true);render();return;}
       const muscleBtn=e.target.closest("[data-muscle-refresh]");if(muscleBtn){e.preventDefault();e.stopImmediatePropagation();loadMuscleHistory({interactive:true,force:true});return;}
@@ -386,14 +414,14 @@
       if(selector){e.preventDefault();selectedPeriod=selector.dataset.cutPeriod;render();return;}
       const btn=e.target.closest("[data-cut-refresh]");
       if(!btn)return;
-      e.preventDefault();e.stopImmediatePropagation();refreshCloud(false);loadMuscleHistory({interactive:false,force:true});window.cut30RefreshPerformance?.();
+      e.preventDefault();e.stopImmediatePropagation();refreshCloud(false);refreshSteps(true);loadMuscleHistory({interactive:false,force:true});window.cut30RefreshPerformance?.();
     },true);
     // La lettura periodica non riscrive il Google Sheet.
     window.setTimeout(()=>{refreshCloud(true);loadMuscleHistory({force:true});},650);
-    window.setInterval(()=>{if(document.visibilityState==="visible"){if(Date.now()-lastRemoteCheck>300000)refreshCloud(true);loadMuscleHistory();}},60000);
-    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(Date.now()-lastRemoteCheck>120000)refreshCloud(true);loadMuscleHistory();}});
+    window.setInterval(()=>{if(document.visibilityState==="visible"){if(Date.now()-lastRemoteCheck>300000)refreshCloud(true);refreshSteps();loadMuscleHistory();}},60000);
+    document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){if(Date.now()-lastRemoteCheck>120000)refreshCloud(true);refreshSteps();loadMuscleHistory();}});
     loadLevelEngine();
-    Promise.all([import("./engine/period-tracker.mjs?v=3.13.0"),import("./engine/coach-policy.mjs?v=3.13.0"),import("./engine/athletic-profile.mjs?v=3.13.0")]).then(([m,c,a])=>{trackerEngine=m;coachEngine=c;athleticEngine=a;render();}).catch(err=>{console.error("CUT30 period tracker:",err);});
+    Promise.all([import("./engine/period-tracker.mjs?v=3.13.1"),import("./engine/coach-policy.mjs?v=3.13.1"),import("./engine/athletic-profile.mjs?v=3.13.1"),import("./engine/step-evidence.mjs?v=3.13.1")]).then(([m,c,a,st])=>{trackerEngine=m;coachEngine=c;athleticEngine=a;stepEngine=st;render();refreshSteps(true);}).catch(err=>{console.error("CUT30 period tracker:",err);});
     render();
   }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",startup,{once:true});else startup();

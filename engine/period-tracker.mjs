@@ -1,3 +1,4 @@
+import {buildStepEvidence} from './step-evidence.mjs';
 import {summarizeCardioSegments,cardioTotals} from './cardio-segments.mjs';
 export {buildTrainingLevel} from './training-level.mjs';
 import {suggestTrainingDraft,byIdLatest} from './cut30.mjs';
@@ -22,7 +23,7 @@ const ratio=(a,b)=>a===null||b===null||b<=0?null:Math.min(100,Math.max(0,100*a/b
 const metric=(a,t,full=t,partial=false)=>({actual:a,expected:t,full,score:ratio(a,t),partial});
 const measured=(rows,key)=>{const values=rows.map(r=>num(r[key])).filter(x=>x!==null);return values.length?sum(values):null;};
 const keys=['kcal','proteine','carboidrati','grassi','fibre'];
-export function buildPeriodTracker({today,period='week',tables={},confirmedPlans=[],loadEvidence=null,cardioEvidence=null,programFor,targetsFor,stepsGoal=12000,weeklyCardioGoal=300,coachPolicyFor=()=>null}){
+export function buildPeriodTracker({today,period='week',tables={},confirmedPlans=[],loadEvidence=null,cardioEvidence=null,stepEvidence=null,programFor,targetsFor,stepsGoal=12000,weeklyCardioGoal=300,coachPolicyFor=()=>null}){
  const dates=periodDates(today,period),elapsed=dates.filter(d=>d<=today);
  const workouts=byIdLatest(tables.Allenamenti||[]).filter(x=>!['annullato','eliminato'].includes(x.stato)&&dateOK(x.data)&&x.data<=today);
  const byDay=new Map();
@@ -31,6 +32,7 @@ export function buildPeriodTracker({today,period='week',tables={},confirmedPlans
  const checks=byIdLatest(tables.Esercizi||[]),measures=byIdLatest(tables.Misure||[]).filter(x=>x.contesto!=='eliminato');
  const meals=byIdLatest(tables.Nutrizione||[]).filter(x=>x.qualita!=='eliminato');
  const planCache=new Map(),segments=cardioEvidence?.available?cardioEvidence.rows:tables.CardioSegmenti||[];
+ const movement=buildStepEvidence({measures:tables.Misure||[],workouts:tables.Allenamenti||[],segments,remote:stepEvidence});
  const summaries=new Map();
  function segmentSummary(date){if(!summaries.has(date)){try{summaries.set(date,summarizeCardioSegments(segments||[],date));}catch{summaries.set(date,null);}}return summaries.get(date);}
  // Initial estimate: 45s per set, prescribed rests, 90s transition per exercise.
@@ -62,13 +64,11 @@ export function buildPeriodTracker({today,period='week',tables={},confirmedPlans
   const segment=active?segmentSummary(date):null,hasSegments=!!segment?.rows.length,derived=cardioTotals(w,segment);
   const parts=[num(w?.durata_pesi_min),num(derived.durata_cardio_min),num(w?.durata_core_min)];
   const actual=w||hasSegments?{minutes:parts.some(v=>v!==null)?sum(parts.map(v=>v??0)):null,cardio:num(derived.durata_cardio_min),kcal:num(w?.kcal_attive)??segment?.kcal.value??null,kcalPartial:num(w?.kcal_attive)===null&&segment?.kcal.value!=null,done:w?.stato==='completato'}:{minutes:active?0:null,cardio:active?0:null,kcal:active?0:null,done:false};
-  const stepValues=active?measures.filter(x=>x.data===date).map(x=>num(x.passi_giornalieri)).filter(x=>x!==null):[];
-  const treadmill=active?Math.max(-1,num(w?.passi_tapis)??-1,num(derived.passi_tapis)??-1):-1;
-  const steps=stepValues.length?Math.max(...stepValues,treadmill):treadmill>=0?treadmill:null;
-  const stepsPartial=!stepValues.length||treadmill>Math.max(-1,...stepValues);
+  const movementDay=active?movement.get(date):null;
+  const steps=movementDay?.actual??null,stepsPartial=movementDay?.partial??true;
   const checked=new Set(checks.filter(x=>x.data===date&&x.programma===p.program&&String(x.completato).toLowerCase()==='true').map(x=>x.esercizio));
   const nutritionRows=active?meals.filter(x=>x.data===date):[];
-  return {...p,active,hasWorkout:!!w||hasSegments,actualProgram:w?.programma||null,actual,steps,stepsPartial,stepsGoal:coachPolicyFor(date)?.steps??stepsGoal,cardioGoal:cardioQuota(date),checked:p.exercises.filter(e=>checked.has(e.id)).length,checkedIds:[...checked],
+  return {...p,active,hasWorkout:!!w||hasSegments,actualProgram:w?.programma||null,actual,steps,stepsPartial,stepSource:movementDay?.source??'missing',stepDaily:movementDay?.daily??null,stepTreadmill:movementDay?.treadmill??null,stepsGoal:coachPolicyFor(date)?.steps??stepsGoal,cardioGoal:cardioQuota(date),checked:p.exercises.filter(e=>checked.has(e.id)).length,checkedIds:[...checked],
     checklistKnown:checks.some(x=>x.data===date&&x.programma===p.program),
     nutritionActual:Object.fromEntries(keys.map(k=>[k,measured(nutritionRows,k)])),nutritionLogged:nutritionRows.length>0};
  });
@@ -97,6 +97,6 @@ export function buildPeriodTracker({today,period='week',tables={},confirmedPlans
  const result={period,today,muscles,muscleEvidence,start:dates[0],end:dates.at(-1),daily,elapsedDays:past.length,metrics,index:scores.length?Math.round(sum(scores)/scores.length):null,coverage:scores.length,partialCoverage:Object.values(metrics).filter(m=>m.score!==null&&m.partial).length,
    cardioPlanned:total(daily,x=>x.cardio),cardioPlannedToDate:cardioExpected,cardioGap:cardioGoal===null?null:round(cardioGoal-total(daily,x=>x.cardio)),
    calories:{actual:calorieActual,forecast:complete(daily,x=>x.calorieForecast),forecastToDate:complete(past,x=>x.calorieForecast),recordedSessions:knownKcal.length,partial:past.some(x=>x.hasWorkout&&(x.actual.kcal===null||x.actual.kcalPartial))},
-   nutrition,nutritionDays:past.filter(x=>x.nutritionLogged).length,stepDays:knownSteps.length};
+   nutrition,nutritionDays:past.filter(x=>x.nutritionLogged).length,stepDays:knownSteps.length,stepFullDays:knownSteps.filter(x=>!x.stepsPartial).length};
  result.rings=activityRings(result);return result;
 }
