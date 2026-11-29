@@ -50,3 +50,16 @@ test('dashboard rendering does not reference the obsolete calorie or radar prope
  assert.match(globals.window.output[3],/Nessun allenamento registrato oggi/);
  assert.ok(!source.includes('a.values[i]'));
 });
+
+test('partial exercise and cardio records retain independent documented progress',()=>{
+ const date='2027-06-07',w=build({...args,tables:{Allenamenti:[workout(date,500,91),workout('2027-06-08',400,null)],Esercizi:[{id:'e',data:date,programma:programFor(date),esercizio:build(args).daily[0].exercises[0].id,completato:true}]}});
+ assert.equal(w.metrics.exercises.actual,1);assert.ok(w.metrics.exercises.score>0);assert.equal(w.metrics.exercises.partial,true);
+ assert.equal(w.metrics.cardio.actual,91);assert.ok(w.metrics.cardio.score>0);assert.equal(w.metrics.cardio.partial,true);
+ assert.equal(w.metrics.steps.score,null);assert.equal(w.metrics.minutes.score,null);
+ assert.equal(w.coverage,3);assert.equal(w.partialCoverage,2);
+});
+test('partially recorded steps are a documented lower bound and missing cardio stays unknown',()=>{
+ const date='2027-06-07',w=build({...args,tables:{Allenamenti:[workout(date,500,null)],Misure:[{id:'m',data:date,passi_giornalieri:6000}]}});
+ assert.equal(w.metrics.steps.score,12.5);assert.equal(w.metrics.steps.partial,true);
+ assert.equal(w.metrics.cardio.actual,null);assert.equal(w.metrics.cardio.score,null);
+});

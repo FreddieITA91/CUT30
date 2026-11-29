@@ -18,7 +18,7 @@ export function periodDates(today,period='week'){
  return Array.from({length:count},(_,i)=>shift(start,i));
 }
 const ratio=(a,b)=>a===null||b===null||b<=0?null:Math.min(100,Math.max(0,100*a/b));
-const metric=(a,t,full=t)=>({actual:a,expected:t,full,score:ratio(a,t)});
+const metric=(a,t,full=t,partial=false)=>({actual:a,expected:t,full,score:ratio(a,t),partial});
 const measured=(rows,key)=>{const values=rows.map(r=>num(r[key])).filter(x=>x!==null);return values.length?sum(values):null;};
 const keys=['kcal','proteine','carboidrati','grassi','fibre'];
 export function buildPeriodTracker({today,period='week',tables={},confirmedPlans=[],loadEvidence=null,programFor,targetsFor,stepsGoal=12000,weeklyCardioGoal=300}){
@@ -69,26 +69,23 @@ export function buildPeriodTracker({today,period='week',tables={},confirmedPlans
  const stepsActual=knownSteps.length?total(knownSteps,x=>x.steps):null;
  const exerciseExpected=total(past,x=>x.exercises.length),exerciseActual=total(past,x=>x.checked);
  const plannedSessions=total(past,x=>Number(x.training)),completed=total(past,x=>Number(x.training&&x.actual.done));
- const minutesExpected=complete(past,x=>x.minutes),minutesActual=total(past,x=>x.actual.minutes||0);
- const cardioActual=total(past,x=>x.actual.cardio||0),cardioExpected=total(past,x=>x.cardio),cardioGoalRaw=complete(daily,x=>x.cardioGoal),quotaRaw=complete(past,x=>x.cardioGoal),cardioGoal=cardioGoalRaw===null?null:round(cardioGoalRaw),quotaToDate=quotaRaw===null?null:round(quotaRaw);
+ const minutesExpected=complete(past,x=>x.minutes),minutesActual=measured(past.map(x=>x.actual),'minutes');
+ const cardioActual=measured(past.map(x=>x.actual),'cardio'),cardioExpected=total(past,x=>x.cardio),cardioGoalRaw=complete(daily,x=>x.cardioGoal),quotaRaw=complete(past,x=>x.cardioGoal),cardioGoal=cardioGoalRaw===null?null:round(cardioGoalRaw),quotaToDate=quotaRaw===null?null:round(quotaRaw);
  const metrics={
-  steps:metric(stepsActual,stepsGoal*past.length,stepsGoal*daily.length),
-  exercises:metric(past.some(x=>x.actual.done&&x.exercises.length&&!x.checklistKnown)&&!exerciseActual?null:exerciseActual,exerciseExpected,total(daily,x=>x.exercises.length)),
-  minutes:metric(minutesActual,minutesExpected,complete(daily,x=>x.minutes)),
-  cardio:metric(cardioActual,quotaToDate,cardioGoal),
+  steps:metric(stepsActual,stepsGoal*past.length,stepsGoal*daily.length,knownSteps.length!==past.length),
+  exercises:metric(past.some(x=>x.actual.done&&x.exercises.length&&!x.checklistKnown)&&!exerciseActual?null:exerciseActual,exerciseExpected,total(daily,x=>x.exercises.length),past.some(x=>x.actual.done&&x.exercises.length&&!x.checklistKnown)),
+  minutes:metric(past.some(x=>x.hasWorkout)&&!past.some(x=>x.hasWorkout&&x.actual.minutes!==null)?null:minutesActual,minutesExpected,complete(daily,x=>x.minutes),past.some(x=>x.hasWorkout&&x.actual.minutes===null)),
+  cardio:metric(past.some(x=>x.hasWorkout)&&!past.some(x=>x.hasWorkout&&x.actual.cardio!==null)?null:cardioActual,quotaToDate,cardioGoal,past.some(x=>x.hasWorkout&&x.actual.cardio===null)),
   sessions:metric(completed,plannedSessions,total(daily,x=>Number(x.training)))
  };
- // Missing step observations do not become zero nor count as full-period coverage.
- if(knownSteps.length!==past.length)metrics.steps.score=null;
- if(past.some(x=>x.actual.done&&x.exercises.length&&!x.checklistKnown))metrics.exercises.score=null;
- const incompleteWorkouts=past.some(x=>x.hasWorkout&&(x.actual.minutes===null||x.actual.cardio===null));
- if(incompleteWorkouts){metrics.minutes.score=null;metrics.cardio.score=null;}
+ // Available progress is a documented lower bound when observations are partial.
+ // A missing numerator or denominator remains null; each axis is evaluated independently.
  const muscleEvidence=buildMuscleCoverage(daily,loadEvidence?.rows??tables.Carichi??[],{available:loadEvidence?.available??Array.isArray(tables.Carichi)});
  const muscles=muscleEvidence.groups;
  const scores=Object.values(metrics).map(m=>m.score).filter(x=>x!==null);
  const nutrition=Object.fromEntries(keys.map(k=>[k,{actual:measured(past.map(x=>x.nutritionActual),k),
     expected:complete(past,x=>num(x.nutrition[k])),full:complete(daily,x=>num(x.nutrition[k]))}]));
- const result={period,today,muscles,muscleEvidence,start:dates[0],end:dates.at(-1),daily,elapsedDays:past.length,metrics,index:scores.length?Math.round(sum(scores)/scores.length):null,coverage:scores.length,
+ const result={period,today,muscles,muscleEvidence,start:dates[0],end:dates.at(-1),daily,elapsedDays:past.length,metrics,index:scores.length?Math.round(sum(scores)/scores.length):null,coverage:scores.length,partialCoverage:Object.values(metrics).filter(m=>m.score!==null&&m.partial).length,
    cardioPlanned:total(daily,x=>x.cardio),cardioPlannedToDate:cardioExpected,cardioGap:cardioGoal===null?null:round(cardioGoal-total(daily,x=>x.cardio)),
    calories:{actual:calorieActual,forecast:complete(daily,x=>x.calorieForecast),forecastToDate:complete(past,x=>x.calorieForecast),recordedSessions:knownKcal.length,partial:past.some(x=>x.hasWorkout&&x.actual.kcal===null)},
    nutrition,nutritionDays:past.filter(x=>x.nutritionLogged).length,stepDays:knownSteps.length};
