@@ -22,7 +22,7 @@ const ratio=(a,b)=>a===null||b===null||b<=0?null:Math.min(100,Math.max(0,100*a/b
 const metric=(a,t,full=t,partial=false)=>({actual:a,expected:t,full,score:ratio(a,t),partial});
 const measured=(rows,key)=>{const values=rows.map(r=>num(r[key])).filter(x=>x!==null);return values.length?sum(values):null;};
 const keys=['kcal','proteine','carboidrati','grassi','fibre'];
-export function buildPeriodTracker({today,period='week',tables={},confirmedPlans=[],loadEvidence=null,cardioEvidence=null,programFor,targetsFor,stepsGoal=12000,weeklyCardioGoal=300}){
+export function buildPeriodTracker({today,period='week',tables={},confirmedPlans=[],loadEvidence=null,cardioEvidence=null,programFor,targetsFor,stepsGoal=12000,weeklyCardioGoal=300,coachPolicyFor=()=>null}){
  const dates=periodDates(today,period),elapsed=dates.filter(d=>d<=today);
  const workouts=byIdLatest(tables.Allenamenti||[]).filter(x=>!['annullato','eliminato'].includes(x.stato)&&dateOK(x.data)&&x.data<=today);
  const byDay=new Map();
@@ -41,7 +41,7 @@ export function buildPeriodTracker({today,period='week',tables={},confirmedPlans
   const saved=confirmedPlans.filter(x=>x.data===date);
   let plan,source='riferimento_corrente';
   if(saved.length===1){try{plan=readPlanRecord(saved[0]);source='confermato';}catch{}}
-  if(!plan){const program=programFor(date);const draft=suggestTrainingDraft({},date,{program});plan={program,cardio:draft.cardio,core_minutes:draft.core_minutes,exercises:WORKOUTS[program]||[]};}
+  if(!plan){const program=programFor(date);const draft=suggestTrainingDraft({},date,{program,coachPolicy:coachPolicyFor(date)});plan={program,cardio:draft.cardio,core_minutes:draft.core_minutes,exercises:WORKOUTS[program]||[]};}
   const training=plan.program!=='Recupero',strength=/^(Upper|Lower) /.test(plan.program);
   const past=history.filter(x=>x.data<date&&x.programma===plan.program).sort((a,b)=>a.data.localeCompare(b.data)).slice(-5);
   const wm=past.map(x=>num(x.durata_pesi_min)).filter(x=>x!==null&&x>0);
@@ -55,7 +55,7 @@ export function buildPeriodTracker({today,period='week',tables={},confirmedPlans
  }
  function cardioQuota(date){
   const week=periodDates(date,'week').map(dayPlan),total=sum(week.map(x=>x.cardio));
-  return total>0?weeklyCardioGoal*dayPlan(date).cardio/total:null;
+  return total>0?(coachPolicyFor(date)?.cardio??weeklyCardioGoal)*dayPlan(date).cardio/total:null;
  }
  const daily=dates.map(date=>{
   const p=dayPlan(date),active=date<=today,w=active?byDay.get(date):null;
@@ -68,7 +68,7 @@ export function buildPeriodTracker({today,period='week',tables={},confirmedPlans
   const stepsPartial=!stepValues.length||treadmill>Math.max(-1,...stepValues);
   const checked=new Set(checks.filter(x=>x.data===date&&x.programma===p.program&&String(x.completato).toLowerCase()==='true').map(x=>x.esercizio));
   const nutritionRows=active?meals.filter(x=>x.data===date):[];
-  return {...p,active,hasWorkout:!!w||hasSegments,actualProgram:w?.programma||null,actual,steps,stepsPartial,cardioGoal:cardioQuota(date),checked:p.exercises.filter(e=>checked.has(e.id)).length,checkedIds:[...checked],
+  return {...p,active,hasWorkout:!!w||hasSegments,actualProgram:w?.programma||null,actual,steps,stepsPartial,stepsGoal:coachPolicyFor(date)?.steps??stepsGoal,cardioGoal:cardioQuota(date),checked:p.exercises.filter(e=>checked.has(e.id)).length,checkedIds:[...checked],
     checklistKnown:checks.some(x=>x.data===date&&x.programma===p.program),
     nutritionActual:Object.fromEntries(keys.map(k=>[k,measured(nutritionRows,k)])),nutritionLogged:nutritionRows.length>0};
  });
@@ -81,7 +81,7 @@ export function buildPeriodTracker({today,period='week',tables={},confirmedPlans
  const minutesExpected=complete(past,x=>x.minutes),minutesActual=measured(past.map(x=>x.actual),'minutes');
  const cardioActual=measured(past.map(x=>x.actual),'cardio'),cardioExpected=total(past,x=>x.cardio),cardioGoalRaw=complete(daily,x=>x.cardioGoal),quotaRaw=complete(past,x=>x.cardioGoal),cardioGoal=cardioGoalRaw===null?null:round(cardioGoalRaw),quotaToDate=quotaRaw===null?null:round(quotaRaw);
  const metrics={
-  steps:metric(stepsActual,stepsGoal*past.length,stepsGoal*daily.length,past.some(x=>x.stepsPartial)),
+  steps:metric(stepsActual,total(past,x=>x.stepsGoal),total(daily,x=>x.stepsGoal),past.some(x=>x.stepsPartial)),
   exercises:metric(past.some(x=>x.actual.done&&x.exercises.length&&!x.checklistKnown)&&!exerciseActual?null:exerciseActual,exerciseExpected,total(daily,x=>x.exercises.length),past.some(x=>x.actual.done&&x.exercises.length&&!x.checklistKnown)),
   minutes:metric(past.some(x=>x.hasWorkout)&&!past.some(x=>x.hasWorkout&&x.actual.minutes!==null)?null:minutesActual,minutesExpected,complete(daily,x=>x.minutes),past.some(x=>x.minutesEstimated||x.hasWorkout&&x.actual.minutes===null)),
   cardio:metric(past.some(x=>x.hasWorkout)&&!past.some(x=>x.hasWorkout&&x.actual.cardio!==null)?null:cardioActual,quotaToDate,cardioGoal,past.some(x=>x.hasWorkout&&x.actual.cardio===null)),

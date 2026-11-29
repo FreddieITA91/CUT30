@@ -1,3 +1,4 @@
+import {policyFor} from './coach-policy.mjs';
 import {buildReport,suggestTrainingDraft,rowsFromSheet,byIdLatest,canonicalWorkouts} from './cut30.mjs';
 import {reviewTrainingHistory} from './learning.mjs';
 import {buildTrainingPlan,readPlanRecord} from './training-plan.mjs';
@@ -36,7 +37,7 @@ export function buildDailyCycle(raw,asOf){
  try{
    const overrides=calendar.filter(x=>x.data===target);
    if(overrides.length>1)throw Error('Calendario ambiguo');
-   const options={start_date:configStart(raw),...(overrides.length?{program:overrides[0].programma}:{})};
+   const options={start_date:configStart(raw),coachPolicy:policyFor(raw.Config||[],target),...(overrides.length?{program:overrides[0].programma}:{})};
    const saved=plans.filter(x=>x.data===target);
    if(saved.length>1)throw Error('Schede duplicate');
    if(saved.length){

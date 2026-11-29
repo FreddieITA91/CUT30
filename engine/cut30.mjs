@@ -1,3 +1,4 @@
+import {policyFor,policyProgram,policyCardio} from './coach-policy.mjs';
 /**
  * CUT30 Engine v1 — deterministic analytics. No health data or credentials in Git.
  * Accepts Google Sheets values arrays (header row + data) or arrays of objects.
@@ -170,7 +171,8 @@ export function suggestTrainingDraft(rawTables, asOf, options={}) {
   if (!validDate(start) || new Date(dateMs(start)).toISOString().slice(0,10)!==start)
     throw new Error('Data inizio non valida');
   const offset=Math.round((dateMs(asOf)-dateMs(start))/DAY_MS);
-  const scheduled=TRAINING_WEEK[((offset%7)+7)%7];
+  const coach=options.coachPolicy??(options.coach===true?policyFor(rawTables.Config||[],asOf):null);
+  const scheduled=coach?policyProgram(asOf):TRAINING_WEEK[((offset%7)+7)%7];
   const program=options.program || scheduled;
   if (!TRAINING_WEEK.includes(program)) throw new Error('Programma non riconosciuto');
   const workouts=canonicalWorkouts(rowsFromSheet(rawTables.Allenamenti || [],'Allenamenti'));
@@ -178,6 +180,8 @@ export function suggestTrainingDraft(rawTables, asOf, options={}) {
   const previous=workouts.filter(x=>x.data<asOf && x.stato==='completato');
   const last=previous.filter(x=>x.programma===program).at(-1);
   const phases=cardioPhases(program);
+  const target=policyCardio(program,coach);
+  if(target!==null&&phases.length&&/^(Upper|Lower) /.test(program))phases[1].duration_min=target-phases[0].duration_min-phases.at(-1).duration_min;
   const duration=phases.reduce((sum,p)=>sum+p.duration_min,0);
   const mean=duration?round(phases.reduce((sum,p)=>sum+p.duration_min*p.target_average_hr_bpm,0)/duration,1):null;
   return {

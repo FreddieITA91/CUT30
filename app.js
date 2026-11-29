@@ -68,9 +68,9 @@ function mondayDates(day){return Array.from({length:7},(_,i)=>shiftDate(weekStar
 function dayLabel(day,options={}){return parseDate(day).toLocaleDateString('it-IT',options)}
 function uid(prefix){return `${prefix}-${crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2)}`}
 function now(){return new Date().toISOString()}
-function cfg(key){const x=state.tables.Config.find(r=>r.chiave===key);return x?x.valore:DEFAULT_CONFIG[key]}
+function cfg(key){if(key==='passi_giorno'||key==='obiettivo_cardio_sett'){const p=window.cut30CoachPolicyFor?.(localDate());if(p)return key==='passi_giorno'?p.steps:p.cardio;}const x=state.tables.Config.find(r=>r.chiave===key);return x?x.valore:DEFAULT_CONFIG[key]}
 function putCfg(key,value){const old=state.tables.Config.find(x=>x.chiave===key);if(old)old.valore=value;else state.tables.Config.push({chiave:key,valore:value});if(!state.dirtyConfig.includes(key))state.dirtyConfig.push(key);save();queueSync()}
-function programFor(day){const override=state.tables.Calendario.find(x=>x.data===day&&x.stato!=='eliminato');if(override)return override.programma;const diff=Math.round((parseDate(day)-parseDate(cfg('data_inizio')||'2026-11-02'))/86400000);return PROGRAM[((diff%7)+7)%7]}
+function programFor(day){const override=state.tables.Calendario.find(x=>x.data===day&&x.stato!=='eliminato');if(override)return override.programma;const adaptive=window.cut30CoachProgram?.(day);if(adaptive)return adaptive;const diff=Math.round((parseDate(day)-parseDate(cfg('data_inizio')||'2026-11-02'))/86400000);return PROGRAM[((diff%7)+7)%7]}
 function typeFor(day){const p=programFor(day);return /Upper|Lower/.test(p)?'pesi':/Cardio/.test(p)?'cardio':'riposo'}
 function targetsFor(day,program=programFor(day)){const type=/Upper|Lower/.test(program)?'pesi':/Cardio/.test(program)?'cardio':'riposo';return{kcal:n(cfg('target_kcal_'+type)),proteine:n(cfg('target_proteine_'+type)),carboidrati:n(cfg('target_carbo_'+type)),grassi:n(cfg('target_grassi_'+type)),fibre:n(cfg('target_fibre_min'))}}
 function recentRows(tab,filter){return state.tables[tab].filter(filter)}
