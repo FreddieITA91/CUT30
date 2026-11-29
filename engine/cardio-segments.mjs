@@ -52,3 +52,9 @@ export function summarizeCardioSegments(raw,date){
     hr_max:maxRows.length?Math.max(...maxRows.map(x=>x.fc_max)):null,hr_max_complete:rows.length>0&&maxRows.length===rows.length,modes,
     note:'Riepilogo dei soli segmenti registrati; non sommare ai totali giornalieri. Dati mancanti non stimati.'};
 }
+
+// Cardio segments replace (never add to) legacy daily cardio totals.
+export function cardioTotals(workout,summary){
+ const legacy=Object.fromEntries(['durata_cardio_min','distanza_cardio_km','passi_tapis'].map(k=>[k,workout?.[k]??'']));
+ return summary?.rows?.length?{durata_cardio_min:summary.minutes,distanza_cardio_km:summary.distance.value??'',passi_tapis:summary.treadmill_steps.value??''}:legacy;
+}

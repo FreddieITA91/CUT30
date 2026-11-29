@@ -55,11 +55,19 @@ test('partial exercise and cardio records retain independent documented progress
  const date='2027-06-07',w=build({...args,tables:{Allenamenti:[workout(date,500,91),workout('2027-06-08',400,null)],Esercizi:[{id:'e',data:date,programma:programFor(date),esercizio:build(args).daily[0].exercises[0].id,completato:true}]}});
  assert.equal(w.metrics.exercises.actual,1);assert.ok(w.metrics.exercises.score>0);assert.equal(w.metrics.exercises.partial,true);
  assert.equal(w.metrics.cardio.actual,91);assert.ok(w.metrics.cardio.score>0);assert.equal(w.metrics.cardio.partial,true);
- assert.equal(w.metrics.steps.score,null);assert.equal(w.metrics.minutes.score,null);
- assert.equal(w.coverage,3);assert.equal(w.partialCoverage,2);
+ assert.equal(w.metrics.steps.score,null);assert.ok(w.metrics.minutes.score>0);
+ assert.equal(w.coverage,4);assert.equal(w.partialCoverage,3);
 });
 test('partially recorded steps are a documented lower bound and missing cardio stays unknown',()=>{
  const date='2027-06-07',w=build({...args,tables:{Allenamenti:[workout(date,500,null)],Misure:[{id:'m',data:date,passi_giornalieri:6000}]}});
  assert.equal(w.metrics.steps.score,12.5);assert.equal(w.metrics.steps.partial,true);
  assert.equal(w.metrics.cardio.actual,null);assert.equal(w.metrics.cardio.score,null);
+});
+
+test('treadmill fallback and segment totals without double counting',()=>{
+ const day='2027-06-07',seg={data:day,programma:'Upper A',numero_segmento:1,modalita:'tapis',durata_min:40,passi_tapis:5300,kcal_attive:440};
+ const input={...args,today:day,period:'day',tables:{Allenamenti:[{...workout(day,700,40),passi_tapis:5300}],CardioSegmenti:[seg]}};
+ const r=build(input);assert.equal(r.metrics.steps.actual,5300);assert.equal(r.metrics.steps.partial,true);assert.equal(r.metrics.cardio.actual,40);assert.equal(r.metrics.minutes.actual,100);assert.ok(r.metrics.minutes.expected>0);assert.equal(r.metrics.minutes.partial,true);assert.equal(r.calories.actual,700);
+ const m=build({...input,tables:{...input.tables,Misure:[{id:'m',data:day,passi_giornalieri:10000}]}});assert.equal(m.metrics.steps.actual,10000);assert.equal(m.metrics.steps.partial,false);
+ const live=build({...input,tables:{CardioSegmenti:[seg]}});assert.equal(live.metrics.cardio.actual,40);assert.equal(live.metrics.steps.actual,5300);assert.equal(live.calories.actual,440);assert.equal(live.calories.partial,true);
 });

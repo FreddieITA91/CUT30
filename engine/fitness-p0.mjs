@@ -1,9 +1,10 @@
+import {cardioTotals} from './cardio-segments.mjs';
 // P0 presentation calculations and deterministic accordion transitions.
 const finite=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0;
 export function activityRings(a){
  const m=a.metrics,days=a.daily.filter(d=>d.active);
- const minutesKnown=!days.some(d=>d.hasWorkout&&d.actual.minutes===null);
- const cardioKnown=!days.some(d=>d.hasWorkout&&d.actual.cardio===null);
+ const minutesKnown=!m.minutes.partial&&!days.some(d=>d.hasWorkout&&d.actual.minutes===null);
+ const cardioKnown=!m.cardio.partial&&!days.some(d=>d.hasWorkout&&d.actual.cardio===null);
  const make=(id,label,metric,unit,partial=false)=>({id,label,actual:finite(metric.actual)?metric.actual:null,target:finite(metric.full)?metric.full:null,unit,partial,
    progress:finite(metric.actual)&&finite(metric.full)&&metric.full>0?Math.min(100,Math.round(metric.actual/metric.full*100)):null,
    percent:finite(metric.actual)&&finite(metric.full)&&metric.full>0?Math.round(metric.actual/metric.full*100):null});
@@ -53,4 +54,11 @@ export function sessionRating({closed=false,done=0,planned=0,registered=0,planne
  const ratio=parts.reduce((s,v)=>s+v,0)/parts.length,partial=provisional||missing.length>0||!event;
  const rating=ratio<.25?1:ratio<.6?2:ratio<.85?3:ratio>=.99&&event?.outcome==='improvement'&&!partial?5:4;
  return {rating,label:['','Aderenza molto bassa','Aderenza parziale','Seduta discreta','Buona aderenza','Obiettivi raggiunti e progresso documentato'][rating],provisional:partial,ratio,missing};
+}
+
+export function buildSessionClosure(raw,previous,summary){
+ const derived=cardioTotals(previous,summary);
+ const hasDuration=[raw.durata_pesi_min,derived.durata_cardio_min].some(v=>v!=null&&String(v).trim()!=='');
+ if(!hasDuration)throw Error('Indica la durata in sala o registra un segmento cardio.');
+ return validateSessionClosure({durata_pesi_min:raw.durata_pesi_min,durata_core_min:0,...derived,kcal_attive:raw.kcal_attive,fc_media:raw.fc_media,fc_max:raw.fc_max});
 }

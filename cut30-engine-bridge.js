@@ -158,7 +158,7 @@
       '<form id="cut30-cardio-form" class="stack"><div class="form-row"><div class="field"><label>Numero segmento</label><input name="numero_segmento" type="number" min="1" max="99" value="'+next+'" required></div><div class="field"><label>Attività</label><select name="modalita">'+cardioEngine.MODES.map(m=>'<option>'+h(m)+'</option>').join('')+'</select></div>'+
       '<div class="field"><label>Durata (min)</label><input name="durata_min" type="number" step="0.1" min="0.1" max="600" required></div>'+
       field('Distanza (km)','distanza_km','0.001')+field('Velocità (km/h)','velocita_kmh','0.1')+field('Nuoto: secondi / 100 m','passo_sec_100m')+field('Tapis: pendenza (%)','pendenza_pct','0.1')+field('Calorie tracker','kcal_attive','0.1')+field('FC media (bpm)','fc_media')+field('FC max (bpm)','fc_max')+field('Passi tapis','passi_tapis')+
-      '</div><button class="btn" type="submit" '+(!connected()||selectedDate>localDate()?'disabled':'')+'>Salva segmento</button><p class="tiny muted">Lascia vuoti i dati non misurati. Per correggere un segmento usa lo stesso numero e conferma. Il riepilogo non aggiorna automaticamente Allenamenti: verifica la copertura e inserisci il totale giornaliero una sola volta.</p></form></section>';
+      '</div><button class="btn" type="submit" '+(!connected()||selectedDate>localDate()?'disabled':'')+'>Salva segmento</button><p class="tiny muted">Lascia vuoti i dati non misurati. Per correggere un segmento usa lo stesso numero e conferma. I segmenti alimentano automaticamente durata, distanza e passi cardio. Non reinserirli alla chiusura.</p></form></section>';
   }
   async function submitCardio(form){
     if(!connected())throw new Error('Collega Google prima di salvare');
@@ -186,7 +186,10 @@
     const after=(await googleApi(read)).values||[];
     const saved=after.filter((r,i)=>i>0&&r[0]===rec.id);
     if(saved.length!==1||head.some((k,i)=>String(saved[0][i]??'')!==String(rec[k]??'')))throw new Error('Verifica scrittura non riuscita; aggiorna prima di riprovare');
-    assertSource();await loadCardio();cardioDrafts.delete(JSON.stringify([sheet,date,program,'cardio']));render();toast('Segmento cardio salvato e verificato');
+    assertSource();await loadCardio();
+    const prev=trainingFor(date);
+    if(prev){const summary=cardioEngine.summarizeCardioSegments(cache.CardioSegmenti,date);upsert('Allenamenti',{...prev,...cardioEngine.cardioTotals(prev,summary),updated_at:new Date().toISOString()});}
+    cardioDrafts.delete(JSON.stringify([sheet,date,program,'cardio']));render();toast('Segmento cardio salvato e verificato');
   }
   function learningPanel(suggest){
     if(!suggest||suggest.status==='giornata_gia_conclusa')return '';
@@ -513,8 +516,9 @@
   function closureActive(){return closureOpen.has(disclosureKey('closure'));}
   function sessionClosure(form){
     if(!closureActive()||form.dataset.wlCloseKey!==disclosureKey('closure')||selectedDate>localDate()||setSaving)throw Error('Seduta non valida o salvataggio serie in corso.');
-    const values=flowEngine.validateSessionClosure(Object.fromEntries(new FormData(form)));
     const day=selectedDate,program=programFor(day),prev=trainingFor(day),stamp=now();
+    const summary=cardioReady()?cardioEngine.summarizeCardioSegments(cache.CardioSegmenti,day):null;
+    const values=flowEngine.buildSessionClosure(Object.fromEntries(new FormData(form)),prev,summary);
     upsert('Allenamenti',{...prev,id:prev?.id||'a-'+day.replaceAll('-',''),data:day,programma:program,...values,stato:'completato',updated_at:stamp});
     upsert('Calendario',{id:'c-'+day.replaceAll('-',''),data:day,programma:program,stato:'completato',note:'Registrato da PWA',updated_at:stamp});
     closureOpen.delete(disclosureKey('closure'));sessionDrafts.delete(disclosureKey('closure'));liveStarts.delete(liveKey());
@@ -524,20 +528,21 @@
   }
   function trainingPanel(){
     const program=programFor(selectedDate),suggest=currentDraft(selectedDate),ex=logExercises(),done=ex.filter(x=>exerciseDone(x,ex)).length;
-    return '<section class="panel wl-shell"><div class="wl-heading"><div><span class="wl-kicker">CUT30 / TRAINING LOG · 3.11.0</span><h2>'+h(program)+'</h2><p>'+h(dayLabel(selectedDate,{weekday:'long',day:'numeric',month:'long'}))+' · '+(isDone(selectedDate)?'Seduta conclusa':'Sessione da svolgere')+'</p></div><div class="wl-count"><b>'+done+'/'+ex.length+'</b><small>ESERCIZI</small></div></div>'+
+    return '<section class="panel wl-shell"><div class="wl-heading"><div><span class="wl-kicker">CUT30 / TRAINING LOG · 3.12.0</span><h2>'+h(program)+'</h2><p>'+h(dayLabel(selectedDate,{weekday:'long',day:'numeric',month:'long'}))+' · '+(isDone(selectedDate)?'Seduta conclusa':'Sessione da svolgere')+'</p></div><div class="wl-count"><b>'+done+'/'+ex.length+'</b><small>ESERCIZI</small></div></div>'+
       briefing(program,suggest)+'<div class="progress wl-session-progress"><span style="width:'+(ex.length?done/ex.length*100:0)+'%"></span></div><div class="wl-toolbar"><span>Serie verificate · storico privato</span><button type="button" class="btn btn-quiet btn-sm" data-cut30-refresh>↻ Aggiorna</button></div>'+
       livePanel(ex)+'<div class="wl-list">'+ex.map(exerciseRow).join('')+'</div>'+cardioPrescription(suggest)+cardioRegistered()+'<details class="wl-advanced wl-cardio-details" data-wl-disclosure="cardio" '+(disclosureOpen('cardio')?'open':'')+'><summary>Aggiungi / modifica cardio</summary>'+segmentPanel()+'</details>'+sessionSummary(ex,done,suggest)+'</section>';
   }
   function sessionSummary(ex,done,suggest){
     const closed=isDone(selectedDate),ready=ex.length>0&&done===ex.length;
-    const metrics=flowEngine.sessionMetrics(trainingFor(selectedDate));
+    const existing=trainingFor(selectedDate),segments=cardioReady()?cardioEngine.summarizeCardioSegments(cache.CardioSegmenti,selectedDate):null;
+    const metrics=flowEngine.sessionMetrics(existing||segments?.rows.length?{...existing,...cardioEngine.cardioTotals(existing,segments)}:null);
     const registered=ex.reduce((s,x)=>s+logEngine.sessionWorkingCount(setRows(x),engine.readSetEffort),0);
     const value=(v,unit)=>v===null?'—':h(fmtN(v,1))+unit;
     const title=closed?'Allenamento concluso':ready?'Esercizi completati':'Riepilogo della seduta';
     const score=closed?window.cut30LevelForDate?.(selectedDate):null,ev=score?.event,labels={improvement:'Miglioramento',maintenance:'Mantenimento',decline:'Calo ripetuto',baseline:'Costanza / riferimento',unknown:'Non valutabile'};
     const program=programFor(selectedDate),workout=trainingFor(selectedDate),plan=logPlan();
     const strength=/^(Upper|Lower) /.test(program),required=ex.filter(x=>x.muscle!=='Cardio'),plannedSets=strength?required.filter(x=>x.id!=='plank').reduce((s,x)=>s+x.sets,0):0;
-    const result=flowEngine.sessionRating({closed,done:required.filter(x=>exerciseDone(x,ex)).length,planned:required.length,registered,plannedSets,cardio:metrics.cardio,cardioTarget:plan?.cardio?.duration_min??suggest?.cardio?.duration_min??0,core:workout?.durata_core_min,coreTarget:plan?.core_minutes??suggest?.core_minutes??0,loadAvailable:loadReady(),event:ev,provisional:!score||score.provisional,recovery:program==='Recupero'});
+    const result=flowEngine.sessionRating({closed,done:required.filter(x=>exerciseDone(x,ex)).length,planned:required.length,registered,plannedSets,cardio:metrics.cardio,cardioTarget:plan?.cardio?.duration_min??suggest?.cardio?.duration_min??0,core:null,coreTarget:0,loadAvailable:loadReady(),event:ev,provisional:!score||score.provisional,recovery:program==='Recupero'});
     const xp=closed?'<div class="wl-final-result" aria-live="polite"><div><small>ESITO ALLENAMENTO</small><strong>'+(result?.rating!=null?result.rating+'/5':'—')+'</strong><span>'+h(result?.label||'Non valutabile')+(result?.provisional?' · provvisorio':'')+'</span><div class="wl-rating-dots" aria-hidden="true">'+Array.from({length:5},(_,i)=>'<i class="'+(i<(result?.rating||0)?'filled':'')+'"></i>').join('')+'</div></div><div><small>ESPERIENZA</small><strong>'+(ev?(ev.applied>0?'+':'')+ev.applied:'—')+(ev?' XP':'')+'</strong><span>'+h(ev?labels[ev.outcome]:program==='Recupero'?'Nessun XP previsto':'Dati non sufficienti')+(score?.provisional?' · provvisorio':'')+'</span></div></div><small class="wl-result-note">Voto di aderenza al programma e progresso documentato, non misura fisiologica. XP dal motore esistente; nessun accredito duplicato.</small>':'';
     return '<section class="wl-session-end '+(closed||ready?'wl-ready':'')+'"><h3>'+title+'</h3><p>'+(closed?'Seduta confermata nel diario.':ready?'Registra i dati effettivi della seduta e conferma la conclusione.':'Riepilogo delle registrazioni effettuate.')+'</p>'+
       xp+'<div class="wl-end-grid"><div><small>Esercizi</small><b>'+done+'/'+ex.length+'</b></div><div><small>Serie allenanti verificate</small><b>'+(loadedAt?registered:'—')+'</b></div><div><small>Tempo registrato</small><b>'+value(metrics.minutes,' min')+(metrics.partialMinutes&&metrics.minutes!==null?'*':'')+'</b></div><div><small>Cardio</small><b>'+value(metrics.cardio,' min')+'</b></div><div><small>Calorie attive</small><b>'+value(metrics.kcal,' kcal')+'</b></div></div>'+
@@ -597,8 +602,11 @@
       const sf=root.querySelector('#training-form'),draft=sessionDrafts.get(disclosureKey('closure'));if(sf&&draft)for(const [k,v] of Object.entries(draft))if(sf.elements[k])sf.elements[k].value=v;
       const panel=sf?.closest('.panel'),slot=root.querySelector('[data-wl-closure-slot]');
       if(panel&&slot){slot.append(panel);panel.classList.add('wl-inline-panel','wl-closure-form');sf.dataset.wlCloseKey=disclosureKey('closure');
-        const subtitle=panel.querySelector('.section-subtitle');if(subtitle)subtitle.textContent='Inserisci solo i dati effettivi. Durata 0 se non svolta; lascia vuoti i dati non rilevati.';
+        const subtitle=panel.querySelector('.section-subtitle');if(subtitle)subtitle.textContent='Sala pesi include il core. Calorie e FC facoltative si riferiscono all’intera seduta, non al singolo cardio. Lascia vuoti i dati non rilevati.';
         const button=sf.querySelector('button[type="submit"]');if(button){button.textContent=isDone(selectedDate)?'Conferma aggiornamento':'Conferma chiusura allenamento';button.className='btn';}
+        const summary=cardioReady()?cardioEngine.summarizeCardioSegments(cache.CardioSegmenti,selectedDate):null;
+        const auto=cardioEngine.cardioTotals(trainingFor(selectedDate),summary);
+        sf.insertAdjacentHTML('afterbegin','<div class="warning-note">Cardio automatico: '+(String(auto.durata_cardio_min??'').trim()!==''?h(auto.durata_cardio_min)+' min':'non registrato')+(summary?.rows.length?' · '+summary.rows.length+' segmenti':!cardioReady()?' · dettaglio non disponibile':'')+'. Modifica i segmenti nella sezione cardio.</div>');
         sf.insertAdjacentHTML('beforeend','<button type="button" class="btn btn-quiet" data-wl-cancel-close>Annulla</button><p class="wl-save-feedback" data-wl-close-feedback role="status"></p>');
       }
       const cf=root.querySelector('#cut30-cardio-form'),cd=cardioDrafts.get(disclosureKey('cardio'));if(cf&&cd)for(const [k,v] of Object.entries(cd))if(cf.elements[k])cf.elements[k].value=v;
@@ -839,9 +847,9 @@
   }
   async function init(){
     try{
-      [engine,recipeEngine,cardioEngine,learningEngine,planEngine,auditEngine]=await Promise.all([import('./engine/cut30.mjs'),import('./engine/recipes.mjs'),import('./engine/cardio-segments.mjs'),import('./engine/learning.mjs'),import('./engine/training-plan.mjs'),import('./engine/performance-audit.mjs')]);
+      [engine,recipeEngine,cardioEngine,learningEngine,planEngine,auditEngine]=await Promise.all([import('./engine/cut30.mjs'),import('./engine/recipes.mjs'),import('./engine/cardio-segments.mjs?v=3.12.0'),import('./engine/learning.mjs'),import('./engine/training-plan.mjs'),import('./engine/performance-audit.mjs')]);
       window.cut30RefreshPerformance=()=>loadCardio().then(()=>render()).catch(()=>{});
-      [logEngine,flowEngine,muscleEngine]=await Promise.all([import('./engine/workout-log.mjs'),import('./engine/fitness-p0.mjs'),import('./engine/muscle-coverage.mjs')]);
+      [logEngine,flowEngine,muscleEngine]=await Promise.all([import('./engine/workout-log.mjs'),import('./engine/fitness-p0.mjs?v=3.12.0'),import('./engine/muscle-coverage.mjs')]);
       try{restEngine=await import('./engine/rest-timer.mjs?v=3.11.0');restNode();setInterval(tickRest,250);setInterval(tickLive,1000);document.addEventListener('visibilitychange',()=>{tickRest();if(document.visibilityState==='visible')holdRestWake();});}catch(err){console.warn('CUT30 timer recupero non disponibile',err);}
       const originalRender=render;
       render=function(){const result=originalRender();if(result!==false)renderAddon();if(restEngine)paintRest();return result;};
