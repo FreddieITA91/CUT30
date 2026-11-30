@@ -91,6 +91,20 @@ export function previousSessionRows(ex,rows,date,program,items){
  const last=[...past].sort((a,b)=>a.data.localeCompare(b.data)||String(a.updated_at||'').localeCompare(String(b.updated_at||''))||String(a.programma||'').localeCompare(String(b.programma||''))).at(-1);
  return last?past.filter(r=>r.data===last.data&&r.programma===last.programma).sort((a,b)=>Number(a.numero_serie)-Number(b.numero_serie)):[];
 }
+// A single presentation model keeps the compact summary and detailed card consistent.
+export function historyPresentation(past=[],tests=[],emptyHistory='Nessuno storico'){
+ const hasSession=past.length>0,hasTests=tests.length>0;
+ const kind=hasSession?'session':hasTests?'test':'empty';
+ const rows=hasSession?past:tests;
+ const value=r=>String(r.carico_kg)+' kg × '+String(r.ripetizioni);
+ const last=past.at(-1);
+ const latestTestDate=tests.at(-1)?.data;
+ const latestTests=tests.filter(r=>r.data===latestTestDate);
+ const compact=hasSession?value(last)+' · '+last.esercizio:hasTests?latestTests.slice(0,2).map(r=>r.esercizio+' '+value(r)).join(' / ')+(latestTests.length>2?' · +'+(latestTests.length-2):'')+' · test storico':emptyHistory;
+ return {kind,rows,compact,title:hasSession?'Ultima seduta':hasTests?'Test storici':'Ultima seduta',
+ subtitle:hasSession?past[0].data+' · '+(past[0].programma||'Programma non specificato'):hasTests?tests.length+' misurazion'+(tests.length===1?'e':'i')+' · pre-app':emptyHistory,
+ showAdditionalTests:hasSession&&hasTests};
+}
 // Completion counts actual unique working sets, not cross-machine comparisons.
 export function sessionWorkingCount(rows,readEffort){
  const groups=new Map();
