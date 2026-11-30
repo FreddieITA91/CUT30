@@ -76,10 +76,20 @@ export const UNKNOWN_EQUIPMENT='non identificato';
 export function sessionRows(ex,rows,date,program,items){
  return rows.filter(r=>r.data===date&&r.programma===program&&resolveExercise(r.esercizio,items)?.id===ex.id).sort((a,b)=>Number(a.numero_serie)-Number(b.numero_serie));
 }
+// History is exercise-scoped, not prescription-scoped. Preserve date/program as
+// session identity; tests are observations, never a set of a normal workout.
+export const isHistoricalTest=r=>readSetEffort(r?.origine).tipo_serie==='test_submassimale'||r?.programma==='Test submassimale pre-app';
+const measured=r=>r?.id&&typeof r.data==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(r.data)&&Number.isFinite(Date.parse(r.data+'T12:00:00Z'))&&r.carico_kg!==''&&r.carico_kg!=null&&Number.isFinite(Number(r.carico_kg))&&Number(r.carico_kg)>=0&&r.ripetizioni!==''&&r.ripetizioni!=null&&Number.isInteger(Number(r.ripetizioni))&&Number(r.ripetizioni)>0;
+export function measuredHistoryRows(ex,rows,through,items){
+ return rows.filter(r=>measured(r)&&r.data<=through&&resolveExercise(r.esercizio,items)?.id===ex.id);
+}
+export function historicalTestRows(ex,rows,through,items){
+ return measuredHistoryRows(ex,rows,through,items).filter(isHistoricalTest).sort((a,b)=>a.data.localeCompare(b.data)||String(a.esercizio).localeCompare(String(b.esercizio)));
+}
 export function previousSessionRows(ex,rows,date,program,items){
- const past=rows.filter(r=>r.data<date&&r.programma===program&&resolveExercise(r.esercizio,items)?.id===ex.id);
- const day=past.map(r=>r.data).sort().at(-1);
- return day?sessionRows(ex,past,day,program,items):[];
+ const past=measuredHistoryRows(ex,rows,date,items).filter(r=>r.data<date&&!isHistoricalTest(r));
+ const last=[...past].sort((a,b)=>a.data.localeCompare(b.data)||String(a.updated_at||'').localeCompare(String(b.updated_at||''))||String(a.programma||'').localeCompare(String(b.programma||''))).at(-1);
+ return last?past.filter(r=>r.data===last.data&&r.programma===last.programma).sort((a,b)=>Number(a.numero_serie)-Number(b.numero_serie)):[];
 }
 // Completion counts actual unique working sets, not cross-machine comparisons.
 export function sessionWorkingCount(rows,readEffort){
@@ -101,14 +111,15 @@ export function nextSessionSet(rows){
 export function exerciseTrend(ex,rows,through,program,items){
  const days=new Map(),validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T12:00:00Z'));
  for(const r of rows){
-  if(!r?.id||!validDate(r.data)||r.data>through||r.programma!==program||resolveExercise(r.esercizio,items)?.id!==ex.id)continue;
+  if(!measured(r)||!validDate(r.data)||r.data>through||isHistoricalTest(r)||resolveExercise(r.esercizio,items)?.id!==ex.id)continue;
   const n=Number(r.numero_serie);if(!Number.isInteger(n)||n<1)continue;
-  if(!days.has(r.data))days.set(r.data,new Map());
-  const slots=days.get(r.data);if(!slots.has(n))slots.set(n,[]);slots.get(n).push(r);
+  const key=JSON.stringify([r.data,r.programma||'']);if(!days.has(key))days.set(key,new Map());
+  const slots=days.get(key);if(!slots.has(n))slots.set(n,[]);slots.get(n).push(r);
  }
  let conflicts=0;
  const points=[];
- for(const [date,slots] of [...days.entries()].sort(([a],[b])=>a.localeCompare(b))){
+ for(const [key,slots] of [...days.entries()].sort(([a],[b])=>a.localeCompare(b))){
+  const [date,sessionProgram]=JSON.parse(key);
   const valid=[];
   for(const group of slots.values()){
    if(group.length!==1){conflicts++;continue;}
@@ -130,13 +141,13 @@ export function exerciseTrend(ex,rows,through,program,items){
   const complete=eligible.length>0&&kg.length===eligible.length&&[...slots.values()].every(g=>g.length===1&&valid.includes(g[0]));
   const volume=complete&&!mixed&&kg.length?Math.round(kg.reduce((s,r)=>s+Number(r.carico_kg)*Number(r.ripetizioni),0)*100)/100:null;
   const unit=kinds.size===1?[...kinds][0]:'';
-  points.push({date,reps:eligible.reduce((s,r)=>s+Number(r.ripetizioni),0),kg:kg.length&&!mixed?Math.max(...kg.map(r=>Number(r.carico_kg))):null,unit,variant:variants.size===1?[...variants][0]:'',sets:eligible.length,mixed,volume,identity,comparable,unclassified,complete});
+  points.push({date,program:sessionProgram,reps:eligible.reduce((s,r)=>s+Number(r.ripetizioni),0),kg:kg.length&&!mixed?Math.max(...kg.map(r=>Number(r.carico_kg))):null,unit,variant:variants.size===1?[...variants][0]:'',sets:eligible.length,mixed,volume,identity,comparable,unclassified,complete});
  }
  return {points,conflicts};
 }
 
 /* CUT30 3.9: advice is read-only, scoped to confirmed working sets and identified equipment. */
-const validWork=r=>readSetEffort(r.origine).tipo_serie==='allenante'&&r.carico_kg!==''&&r.carico_kg!=null&&Number.isFinite(Number(r.carico_kg))&&Number(r.carico_kg)>0&&Number.isInteger(Number(r.ripetizioni))&&Number(r.ripetizioni)>0;
+const validWork=r=>!isHistoricalTest(r)&&readSetEffort(r.origine).tipo_serie==='allenante'&&r.carico_kg!==''&&r.carico_kg!=null&&Number.isFinite(Number(r.carico_kg))&&Number(r.carico_kg)>0&&Number.isInteger(Number(r.ripetizioni))&&Number(r.ripetizioni)>0;
 function identityOf(r){
  const u=unitParts(r?.unita_carico);
  return u&&['kg macchina','kg per mano','kg totale'].includes(norm(u.type))&&!/^(non identificato|non specificato|corpo libero)$/i.test(u.equipment.trim())?JSON.stringify([norm(r.esercizio),norm(u.type),u.gym,norm(u.equipment)]):null;
@@ -158,7 +169,7 @@ export function workoutInsights(ex,current,history,through){
  const last=now.at(-1)||comparable.at(-1),effort=last?readSetEffort(last.origine):null;
  const hard=r=>{const e=readSetEffort(r.origine);return e.rir!=null&&e.rir!==''&&Number(e.rir)<=1||e.rpe!=null&&e.rpe!==''&&Number(e.rpe)>=9;};
  const easy=r=>{const e=readSetEffort(r.origine);return e.rir!=null&&e.rir!==''&&Number(e.rir)>=2||e.rpe!=null&&e.rpe!==''&&Number(e.rpe)<=8;};
- const previousDay=comparable.at(-1)?.data,previous=comparable.filter(r=>r.data===previousDay);
+ const previousRef=comparable.at(-1),previous=comparable.filter(r=>r.data===previousRef?.data&&r.programma===previousRef?.programma);
  const declines=now.filter((r,i)=>previous[i]&&Number(r.carico_kg)===Number(previous[i].carico_kg)&&Number(r.ripetizioni)<=Number(previous[i].ripetizioni)-2).length;
  const fatigue=now.filter(hard).length>=2||declines>=2?'elevata':now.some(hard)||declines?'attenzione':now.some(easy)?'gestibile':'non valutabile';
  let advice=null;
@@ -169,7 +180,7 @@ export function workoutInsights(ex,current,history,through){
    advice={kg:reduce?Math.max(0,round1(kg*.95)):kg,reps:reduce?lo:Math.max(lo,Math.min(hi,reps)),action:reduce?'reduce':progress?'progress':'hold',reason:reduce?'Fatica elevata o sotto obiettivo: riferimento −5%, scegli il carico disponibile inferiore e recupera di più.':progress?'Ultima seduta completata al limite alto con margine: valuta il minimo incremento disponibile, senza forzare.':'Mantieni il carico di riferimento e lavora nel range previsto.',source:last};
  }
  const e1=r=>Number(r.ripetizioni)<=10?round1(Number(r.carico_kg)*(1+Number(r.ripetizioni)/30)):null;
- const records=rs=>rs.length?{kg:Math.max(...rs.map(r=>Number(r.carico_kg))),reps:Math.max(...rs.map(r=>Number(r.ripetizioni))),e1rm:Math.max(0,...rs.map(r=>e1(r)||0))||null,volume:Math.max(...[...new Set(rs.map(r=>r.data))].map(d=>round1(rs.filter(r=>r.data===d).reduce((s,r)=>s+Number(r.carico_kg)*Number(r.ripetizioni),0))))}:null;
+ const records=rs=>rs.length?{kg:Math.max(...rs.map(r=>Number(r.carico_kg))),reps:Math.max(...rs.map(r=>Number(r.ripetizioni))),e1rm:Math.max(0,...rs.map(r=>e1(r)||0))||null,volume:Math.max(...[...new Set(rs.map(r=>JSON.stringify([r.data,r.programma||''])))].map(d=>round1(rs.filter(r=>JSON.stringify([r.data,r.programma||''])===d).reduce((s,r)=>s+Number(r.carico_kg)*Number(r.ripetizioni),0))))}:null;
  const historical=records(comparable),currentRecord=records(now),best=records([...comparable,...now]);
  const improved=historical&&currentRecord?Object.keys(currentRecord).filter(k=>currentRecord[k]!=null&&historical[k]!=null&&currentRecord[k]>historical[k]):[];
  return {advice,fatigue,declines,records:best,improved,comparable:!!id,reference:ref||null};
