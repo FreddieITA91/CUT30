@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {encodeSetEffort,readSetEffort,decideSetProgression} from '../engine/cut30.mjs';
-import {previousSessionRows,sessionRows,exerciseTrend,historicalTestRows,workoutInsights,measuredHistoryRows,historyPresentation} from '../engine/workout-log.mjs';
+import {previousSessionRows,sessionRows,exerciseTrend,historicalTestRows,workoutInsights,measuredHistoryRows,historyPresentation,exerciseChartTrend} from '../engine/workout-log.mjs';
 import {WORKOUTS} from '../engine/workout-catalog.mjs';
 const items=WORKOUTS['Upper A'],ex=items.find(x=>x.id==='incline'),date='2026-06-01';
 const row=(id,data,programma,esercizio,carico_kg,ripetizioni,type='allenante',unit='kg per mano | palestra A | attrezzo manubri')=>({id,data,programma,esercizio,carico_kg,ripetizioni,numero_serie:1,unita_carico:unit,origine:encodeSetEffort('fixture',{tipo_serie:type,rir:2}),updated_at:data+'T12:00:00Z'});
@@ -20,4 +20,17 @@ test('normal sessions keep their own card, tests remain separate, and empty stat
  const v=historyPresentation([rows[0]],[rows[1]],'Nessuno storico');
  assert.equal(v.kind,'session');assert.equal(v.rows[0].id,'a');assert.equal(v.showAdditionalTests,true);
  const empty=historyPresentation([],[],'Storico non sincronizzato');assert.equal(empty.kind,'empty');assert.equal(empty.compact,'Storico non sincronizzato');assert.equal(empty.subtitle,empty.compact);
+});
+
+test('chart includes each historical test without merging variants or polluting training volume',()=>{
+ const bench=items.find(x=>x.id==='bench');
+ const fixture=[row('x','2026-05-02','Test submassimale pre-app','Chest press',40,8,'test_submassimale','kg macchina'),row('y','2026-05-02','Test submassimale pre-app','Panca piana',30,10,'test_submassimale','kg dichiarati'),row('z',date,'Upper A','Chest press',45,8),row('w','2026-05-03','Legacy','Chest press','',8)];
+ const v=exerciseChartTrend(bench,fixture,date,'Upper A',items);
+ assert.equal(v.points.length,3);assert.equal(v.testCount,2);assert.equal(v.sessionCount,1);
+ assert.deepEqual(v.points.map(p=>p.plotValue),[320,300,360]);
+ assert.equal(v.points[0].volume,null);assert.equal(v.points[1].volume,null);
+ assert.equal(v.latestSession.volume,360);assert.equal(v.latestSession.sets,1);
+ assert.equal(exerciseTrend(bench,fixture,date,'Upper A',items).points.length,1);
+ const only=exerciseChartTrend(bench,fixture.slice(0,2),date,'Upper A',items);
+ assert.equal(only.latestSession,null);assert.equal(only.points.length,2);
 });
