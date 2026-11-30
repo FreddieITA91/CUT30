@@ -4,7 +4,7 @@ export const GROUPS=['Petto','Schiena','Spalle','Braccia','Quadricipiti','Poster
 const norm=x=>String(x??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
 const aliases={
  bench:['bench press','panca piana bilanciere','chest press macchina'],row:['chest supported row','rematore supportato','rematore chest supported'],
- incline:['incline dumbbell press','panca inclinata con manubri'],pulldown:['lat pulldown','lat machine avanti'],
+ incline:['incline dumbbell press','dumbbell incline bench press','panca inclinata con manubri'],pulldown:['lat pulldown','lat machine avanti'],
  shoulder:['shoulder press macchina','dumbbell shoulder press','military press'],lateral:['lateral raise','alzate laterali manubri'],
  curl:['biceps curl','curl con manubri','curl manubri'],pushdown:['triceps pushdown','push down tricipiti'],
  squat:['barbell squat','back squat','leg press 45','pressa'],rdl:['romanian deadlift','rdl'],split:['bulgarian split squat','affondi bulgari'],
@@ -30,7 +30,7 @@ const validSeries=r=>r.numero_serie!==null&&r.numero_serie!==''&&Number.isIntege
 const signature=r=>JSON.stringify([norm(r.esercizio),norm(r.unita_carico),String(r.carico_kg??''),Number(r.ripetizioni),readSetEffort(r.origine).tipo_serie]);
 export function buildMuscleCoverage(daily,loads=[],{available=false}={}){
  const groups=Object.fromEntries(GROUPS.map(g=>[g,{planned:0,expected:0,working:0,unclassified:0,secondary:0,checkedProxy:0,checkedExercises:0,missing:0,conflicts:0}]));
- const days=new Map(daily.map(d=>[d.date,d])),records=byIdLatest(loads).filter(r=>days.get(r.data)?.active);
+ const days=new Map(daily.map(d=>[d.date,d])),records=byIdLatest(loads).filter(r=>days.get(r.data)?.active&&readSetEffort(r.origine).tipo_serie!=='test_submassimale');
  let unmatched=0,invalid=0,warmups=0,conflicts=0;
  const ledger=new Map(),covered=new Set();
  for(const d of daily)for(const e of d.exercises){if(!isMetric(e))continue;const g=groups[e.muscle];g.planned+=e.sets;if(d.active){g.expected+=e.sets;if(d.checkedIds.some(x=>resolveExercise(x,d.exercises)?.id===e.id)){g.checkedProxy+=e.sets;g.checkedExercises++;}}}
