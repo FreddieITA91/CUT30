@@ -113,7 +113,7 @@ export function buildReport(rawTables, asOf) {
   }));
   const completeDays = nutrition.filter(x => x.three_meals_recorded && !x.missing_macros);
   const total = key => round(recentWorkouts.reduce((a,x)=>a+(num(x[key])||0),0));
-  const loadSets = sheets.Carichi.filter(x=>x.data >= from && x.data <= asOf && num(x.numero_serie) !== null);
+  const loadSets = sheets.Carichi.filter(x=>x.data >= from && x.data <= asOf && num(x.numero_serie) !== null && readSetEffort(x.origine).tipo_serie!=='test_submassimale');
   const scoreRows = sheets.Valutazioni.filter(x=>x.data>=from && x.data<=asOf && num(x.voto_1_5)!==null);
   const trend = weightTrend(sheets.Misure,asOf);
   const warnings=[];
@@ -222,9 +222,9 @@ export function buildProgression(rawTables, asOf, program, cardioTarget, exercis
     remaining_to_planned:actual===null?null:Math.max(0,cardioTarget-actual),
     objective:!cardioTarget?'recupero':actual===null?'stabilisci_riferimento':actual<cardioTarget?'completa_volume_programmato':'consolida_efficienza',
     note:'Non aumentare la FC per inseguire la progressione. Confrontare distanza/ritmo solo con modalità, protocollo e FC comparabili; la FC aggregata non identifica la singola attività.'};
-  const previousDates=new Set(history.map(x=>x.data));
+  const completedKeys=new Set(canonicalWorkouts(rowsFromSheet(rawTables.Allenamenti||[],'Allenamenti')).filter(x=>x.data<asOf&&x.stato==='completato').map(x=>JSON.stringify([x.data,x.programma])));
   const rows=byIdLatest(rowsFromSheet(rawTables.Carichi||[],'Carichi')).filter(x=>
-    x.programma===program&&previousDates.has(x.data)&&nondeleted(x)&&
+    completedKeys.has(JSON.stringify([x.data,x.programma]))&&nondeleted(x)&&readSetEffort(x.origine).tipo_serie!=='test_submassimale'&&
     Number.isInteger(num(x.numero_serie))&&num(x.numero_serie)>0&&num(x.carico_kg)!==null&&num(x.carico_kg)>=0&&
     Number.isInteger(num(x.ripetizioni))&&num(x.ripetizioni)>0&&num(x.ripetizioni)<=100);
   const strength=exercises.map(ex=>{
@@ -241,7 +241,7 @@ export function buildProgression(rawTables, asOf, program, cardioTarget, exercis
     }
     const references=[...groups.values()].map(g=>{
       const date=g.rows.map(x=>x.data).sort().at(-1);
-      const sameDay=g.rows.filter(x=>x.data===date);
+      const dayRows=g.rows.filter(x=>x.data===date); const latestProgram=[...dayRows].sort((a,b)=>String(a.updated_at||'').localeCompare(String(b.updated_at||''))).at(-1)?.programma; const sameDay=dayRows.filter(x=>x.programma===latestProgram);
       const bySet=new Map();
       for(const x of sameDay){
         const old=bySet.get(num(x.numero_serie));
@@ -268,7 +268,7 @@ export function validateSetEffort(input={}){
     return n;
   };
   const type=String(input.tipo_serie||'non_specificata');
-  if(!['allenante','riscaldamento','non_specificata'].includes(type))throw new Error('Tipo serie non valido');
+  if(!['allenante','riscaldamento','non_specificata','test_submassimale'].includes(type))throw new Error('Tipo serie non valido');
   const rir=optional(input.rir,0,10),rpe=optional(input.rpe,1,10,0.5);
   // RPE of a strength set uses the RIR-based scale only for RPE >= 6.
   if(rir!==null&&rpe!==null&&rpe>=6&&Math.abs(rir-(10-rpe))>1)throw new Error('RIR e RPE incoerenti');
