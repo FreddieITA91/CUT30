@@ -433,7 +433,7 @@
   function checkedExercise(ex,date=selectedDate,items=logExercises()){const matches=state.tables.Esercizi.filter(x=>x.data===date&&x.programma===programFor(date)&&muscleEngine.resolveExercise(x.esercizio,items)?.id===ex.id).sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));return String(matches[0]?.completato).toLowerCase()==='true';}
   const selectOptions=(values,selected)=>values.map(v=>'<option value="'+h(v)+'" '+(String(v)===String(selected)?'selected':'')+'>'+h(v)+'</option>').join('');
   function exerciseChart(ex,items){
-    if(!loadReady())return '<p class="wl-trend-empty">Caricamento andamento storico…</p>';
+    if(!loadReady())return '<p class="wl-trend-empty">'+(!connected()?'Storico non sincronizzato · collega Google':loadFailure?'Storico non disponibile':'Caricamento andamento storico…')+'</p>';
     const data=logEngine.exerciseTrend(ex,cache.Carichi,selectedDate,programFor(selectedDate),items),pts=data.points;
     if(!pts.length)return '<p class="wl-trend-empty">Andamento disponibile dalla prima serie registrata.</p>';
     const latest=pts.at(-1),first=pts[0],W=340,H=130,L=42,R=325,T=12,B=100;
@@ -442,7 +442,7 @@
     const n=v=>Number(v.toFixed(2)),fmt=v=>v===null?'—':Number(v).toLocaleString('it-IT',{maximumFractionDigits:2}),short=d=>d.slice(8,10)+'/'+d.slice(5,7);
     const plot=bars.map(p=>{
       const indicative=!p.comparable||p.unclassified,ht=p.volume===null?4:Math.max(1,B-y(p.volume));
-      const tip=p.date+' · '+fmt(p.volume)+' kg × reps ('+p.unit+')'+(indicative?' · confronto indicativo':'')+(p.volume===null?' · volume non disponibile':'');
+      const tip=p.date+' · '+(p.program?p.program+' · ':'')+fmt(p.volume)+' kg × reps ('+p.unit+')'+(indicative?' · confronto indicativo':'')+(p.volume===null?' · volume non disponibile':'');
       return '<rect data-session-bar="'+h(p.date)+'" x="'+n(p.x-p.width/2)+'" y="'+n(B-ht)+'" width="'+n(p.width)+'" height="'+n(ht)+'" rx="1.5" fill="'+(p.volume===null?'#55545a':indicative?'#313b23':p.date===selectedDate?'#dcff92':'#b8f34b')+'" stroke="'+(p.volume===null?'#777':'#b8f34b')+'"'+(indicative?' stroke-dasharray="4 3"':'')+'><title>'+h(tip)+'</title></rect>';
     }).join('');
     const axes=[0,.5,1].map(v=>'<line x1="'+L+'" x2="'+R+'" y1="'+n(y(v*scale))+'" y2="'+n(y(v*scale))+'" stroke="#434348" stroke-width=".6"/><text x="36" y="'+n(y(v*scale)+3)+'" text-anchor="end">'+fmt(v*scale)+'</text>').join('');
@@ -459,9 +459,12 @@
     return '<div class="wl-cardio-plan"><div class="wl-cardio-title"><div><b>Cardio · tapis roulant</b><small>'+source+' · FC indicativa '+h(cardio.target_average_hr_bpm)+' bpm</small></div><strong>'+cardio.duration_min+' min</strong></div><div class="wl-cardio-phases">'+cardio.phases.map(p=>'<div><b>'+h(p.label)+' · '+p.duration_min+' min</b><small>'+h(p.treadmill_speed_kmh.join('–'))+' km/h · '+p.incline_pct+'% · '+h(p.indicative_range_bpm.join('–'))+' bpm</small></div>').join('')+'</div><small>Adatta il ritmo alla fatica; non forzare la FC. Solo obiettivi, nessuna registrazione automatica.</small></div>';
   }
   function exerciseRow(ex,index,items){
-    const rows=setRows(ex),past=priorRows(ex,items);
+    const rows=setRows(ex),past=priorRows(ex,items),tests=logEngine.historicalTestRows(ex,loadReady()?cache.Carichi:[],selectedDate,items);
+    const performedWithoutMeasure=loadReady()&&state.tables.Esercizi.some(r=>r.data<selectedDate&&String(r.completato).toLowerCase()==='true'&&muscleEngine.resolveExercise(r.esercizio,items)?.id===ex.id);
+    const emptyHistory=!loadReady()?(!connected()?'Storico non sincronizzato':loadFailure?'Storico non disponibile':'Storico in caricamento'):performedWithoutMeasure?'Eseguito senza misurazione':'Nessuno storico';
+    const testPanel=tests.length?'<details class="wl-advanced" open><summary>Test storici · '+tests.length+' misurazioni</summary>'+tests.map(r=>'<div class="wl-previous-set"><span>'+h(r.data)+' · '+h(r.esercizio)+'</span><b>'+h(r.carico_kg)+' kg × '+h(r.ripetizioni)+'</b></div><p class="tiny muted">'+h(r.unita_carico||'Unità non specificata')+'</p>').join('')+'<p class="tiny muted">Test pre-app: data di comunicazione ove indicato. Non inclusi nel volume, nel completamento o nei suggerimenti di progressione.</p></details>':'';
     const count=logEngine.sessionWorkingCount(rows,engine.readSetEffort),complete=count>=ex.sets,manual=checkedExercise(ex,selectedDate,items),status=complete?'done':manual?'manually-checked':rows.length?'started':'todo';
-    const names=logEngine.namesFor(ex),key=logKey(selectedDate,ex.id),draft=logDrafts.get(key)||{},last=past.filter(x=>logEngine.unitParts(x.unita_carico)).at(-1),unit=logEngine.unitParts(last?.unita_carico),variant=draft.esercizio||names.find(v=>logEngine.norm(v)===logEngine.norm(last?.esercizio))||names[0],guide=logEngine.guideFor(ex,variant);
+    const names=logEngine.namesFor(ex),key=logKey(selectedDate,ex.id),draft=logDrafts.get(key)||{},last=past.filter(x=>logEngine.unitParts(x.unita_carico)&&logEngine.namesFor(ex).some(v=>logEngine.norm(v)===logEngine.norm(x.esercizio))).at(-1),unit=logEngine.unitParts(last?.unita_carico),variant=draft.esercizio||names.find(v=>logEngine.norm(v)===logEngine.norm(last?.esercizio))||names[0],guide=logEngine.guideFor(ex,variant);
     const restSeconds=restEngine?.recoverySeconds(ex),next=logEngine.nextSessionSet(rows),timed=ex.id==='plank'||ex.muscle==='Cardio',future=selectedDate>localDate(),disabled=!connected()||!loadReady()||future,saveDisabled=future||setSaving;
     const val=(k,fallback='')=>h(draft[k]??fallback);
     const dumbbell=/manubr/i.test(variant),barbell=/bilancier/i.test(variant);
@@ -469,20 +472,20 @@
     const defaultEquipment='';
     const feedback=logFeedback.get(key);
     const insights=openedInsights();
-    function openedInsights(){return logEngine.workoutInsights(ex,rows,(loadReady()?cache.Carichi:[]).filter(r=>r.programma===programFor(selectedDate)&&muscleEngine.resolveExercise(r.esercizio,items)?.id===ex.id),selectedDate);}
+    function openedInsights(){return logEngine.workoutInsights(ex,rows,logEngine.measuredHistoryRows(ex,loadReady()?cache.Carichi:[],selectedDate,items).filter(r=>!logEngine.isHistoricalTest(r)),selectedDate);}
     const quick=rows.filter(r=>logEngine.unitParts(r.unita_carico)&&engine.readSetEffort(r.origine).tipo_serie==='allenante').at(-1)||last;
-    const history=past.map(r=>'<div class="wl-previous-set"><span>S'+h(r.numero_serie)+'</span><b>'+h(r.carico_kg)+' kg × '+h(r.ripetizioni)+'</b></div>').join('');
+    const history=past.map(r=>'<div class="wl-previous-set"><span>S'+h(r.numero_serie)+' · '+h(r.esercizio)+'</span><b>'+h(r.carico_kg)+' kg × '+h(r.ripetizioni)+'</b></div>').join('');
     const refs=(ex.references||[]).map(r=>'<span class="wl-ref">'+h(r.exercise)+' · '+h(r.unit)+' · palestra '+h(r.gym)+' · '+h(r.equipment)+': '+h(r.reference_kg??'—')+' kg × '+h(r.reference_reps??'—')+(r.conditional_target_reps==null?'':' → '+h(r.conditional_target_reps)+' reps')+'<small>'+h(r.load_increase_allowed?'Incremento minimo solo se tecnica e recupero adeguati.':r.note||'')+'</small></span>').join('');
-    const compactLast=past.at(-1),compact=compactLast?h(compactLast.carico_kg)+' kg × '+h(compactLast.ripetizioni):'Nessun dato';
+    const compactLast=past.at(-1)||tests.at(-1),compact=compactLast?h(compactLast.carico_kg)+' kg × '+h(compactLast.ripetizioni)+(past.length?'':' · test storico'):h(emptyHistory);
     const opened=isExerciseOpen(selectedDate,ex.id);
     const image=guide?'<img class="wl-photo" src="'+h(guide.frames[0])+'" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.hidden=true">':'';
     const setList=rows.map(r=>'<div class="wl-set-record"><button type="button" class="wl-set-chip" data-wl-edit="'+h(r.id)+'" data-wl-id="'+h(ex.id)+'" '+(timed||disabled||!logEngine.unitParts(r.unita_carico)||!logEngine.namesFor(ex).some(v=>logEngine.norm(v)===logEngine.norm(r.esercizio))?'disabled':'')+'><span>S'+h(r.numero_serie)+'</span><b>'+h(r.carico_kg)+' kg × '+h(r.ripetizioni)+'</b></button><button type="button" class="wl-delete" data-wl-delete="'+h(r.id)+'" data-wl-id="'+h(ex.id)+'" aria-label="Elimina serie '+h(r.numero_serie)+'" title="Elimina serie" '+(disabled?'disabled':'')+'>×</button></div>').join('');
 
     return '<article class="wl-ex wl-'+status+'" data-wl-row="'+h(ex.id)+'" data-wl-open="'+(opened?'true':'false')+'"><div class="wl-compact-head"><button type="button" class="wl-row-toggle" data-wl-toggle="'+h(ex.id)+'" aria-expanded="'+opened+'"><span class="wl-thumb">'+image+'</span><span class="wl-name"><strong>'+h(ex.name)+'</strong><small>'+h(ex.dose)+' · '+h(ex.muscle)+(restSeconds?' · Rec. '+restEngine.formatRecovery(restSeconds):'')+'</small><small>Storico: '+compact+'</small></span><span class="wl-status"><b>'+h(timed?(manual?'✓':'—'):Math.min(count,ex.sets)+'/'+ex.sets)+'</b><small>'+h(complete?'Fatto':manual?'Spunta':rows.length?'In corso':'Da fare')+'</small></span><span class="wl-arrow">'+(opened?'⌃':'⌄')+'</span></button><button class="wl-info" type="button" data-wl-info="'+h(ex.id)+'" aria-label="Guida '+h(ex.name)+'">i</button></div>'+
       '<div class="wl-expand" '+(opened?'':'hidden inert style="display:none!important"')+'>'+
-      (opened&&!timed?exerciseChart(ex,items)+insightPanel(insights):'')+
+      (opened&&!timed?exerciseChart(ex,items)+insightPanel(insights)+testPanel:'')+
       '<div class="wl-meter" aria-label="Serie allenanti verificate">'+Array.from({length:ex.sets},(_,i)=>'<i class="'+(i<count?'filled':'')+'"></i>').join('')+'</div>'+
-      '<section class="wl-session-compare"><div class="wl-compare-past"><div class="wl-compare-title"><b>Ultima seduta</b><small>'+h(past[0]?.data||'Nessuno storico')+'</small></div>'+(history||'<p class="wl-empty-session">Nessuna serie</p>')+(past.length?'<button type="button" class="wl-history-link" data-wl-history-day="'+h(past[0].data)+'">Apri storico</button>':'')+'</div><div class="wl-compare-now"><div class="wl-compare-title"><b>Questa seduta</b><small>'+h(selectedDate)+' · '+rows.length+' serie</small></div>'+(setList?'<div class="wl-set-list">'+setList+'</div>':'<p class="wl-empty-session">'+(loadReady()?'Nessuna serie':'Da caricare')+'</p>')+'</div></section>'+
+      '<section class="wl-session-compare"><div class="wl-compare-past"><div class="wl-compare-title"><b>Ultima seduta</b><small>'+h(past.length?past[0].data+' · '+(past[0].programma||'Programma non specificato'):emptyHistory)+'</small></div>'+(history||'<p class="wl-empty-session">'+h(tests.length?'Vedi test storici':emptyHistory)+'</p>')+(past.length?'<button type="button" class="wl-history-link" data-wl-history-day="'+h(past[0].data)+'">Apri storico</button>':'')+'</div><div class="wl-compare-now"><div class="wl-compare-title"><b>Questa seduta</b><small>'+h(selectedDate)+' · '+rows.length+' serie</small></div>'+(setList?'<div class="wl-set-list">'+setList+'</div>':'<p class="wl-empty-session">'+(loadReady()?'Nessuna serie':'Da caricare')+'</p>')+'</div></section>'+
       (timed?'<label class="wl-manual"><input type="checkbox" data-exercise="'+h(ex.id)+'" '+(manual?'checked':'')+' '+(future?'disabled':'')+'> Conferma attività svolta (tempo nel diario seduta)</label>':
       '<div class="wl-entry">'+
       '<form novalidate class="wl-set-form" data-wl-form="'+h(ex.id)+'" data-wl-date="'+h(selectedDate)+'" '+(draft.editId?'data-edit-id="'+h(draft.editId)+'"':'')+'><div class="wl-fields">'+
@@ -813,7 +816,7 @@
     if(e.target.closest('[data-wl-live]')){if(selectedDate!==localDate()||isDone(selectedDate))return;const key=liveKey();if(liveStarts.has(key))liveStarts.delete(key);else liveStarts.set(key,Date.now());render();return;}
     const jump=e.target.closest('[data-wl-next]');if(jump){const id=jump.dataset.wlNext;if(!isExerciseOpen(selectedDate,id))toggleExercise(selectedDate,id);render();document.querySelector('[data-wl-row="'+id+'"]')?.scrollIntoView({behavior:'smooth',block:'start'});return;}
     const adjust=e.target.closest('[data-wl-adjust]');if(adjust){const [field,delta]=adjust.dataset.wlAdjust.split(':'),form=adjust.closest('form'),input=form?.elements[field];if(input&&input.value!==''){input.value=String(Math.min(field==='reps'?100:Infinity,Math.max(field==='kg'?0:1,Math.round((Number(input.value)+Number(delta))*100)/100)));captureLog(form);}return;}
-    const repeat=e.target.closest('[data-wl-repeat]');if(repeat){const ex=logExercises().find(x=>x.id===repeat.dataset.wlRepeat);if(ex)fillLog(ex,setRows(ex).filter(r=>logEngine.unitParts(r.unita_carico)&&engine.readSetEffort(r.origine).tipo_serie==='allenante').at(-1)||priorRows(ex).filter(r=>logEngine.unitParts(r.unita_carico)).at(-1),false);return;}
+    const repeat=e.target.closest('[data-wl-repeat]');if(repeat){const ex=logExercises().find(x=>x.id===repeat.dataset.wlRepeat);if(ex)fillLog(ex,setRows(ex).filter(r=>logEngine.unitParts(r.unita_carico)&&engine.readSetEffort(r.origine).tipo_serie==='allenante').at(-1)||priorRows(ex).filter(r=>logEngine.unitParts(r.unita_carico)&&logEngine.namesFor(ex).some(v=>logEngine.norm(v)===logEngine.norm(r.esercizio))).at(-1),false);return;}
     const use=e.target.closest('[data-wl-advice]');if(use){const id=use.closest('[data-wl-row]')?.dataset.wlRow,items=logExercises(),ex=items.find(x=>x.id===id);if(ex){const a=logEngine.workoutInsights(ex,setRows(ex),cache.Carichi.filter(r=>r.programma===programFor(selectedDate)&&muscleEngine.resolveExercise(r.esercizio,items)?.id===id),selectedDate).advice;if(a){fillLog(ex,{...a.source,carico_kg:a.kg,ripetizioni:a.reps},false);}}return;}
     const del=e.target.closest('[data-wl-delete]');if(del){e.preventDefault();deleteSet(del.dataset.wlDelete,del.dataset.wlId).catch(err=>toast('Eliminazione serie: '+err.message));return;}
     const history=e.target.closest('[data-wl-history-day]');if(history){if(setSaving)return;selectedDate=history.dataset.wlHistoryDay;render();return;}
@@ -825,7 +828,7 @@
     const close=e.target.closest('[data-wl-close]');if(close){closeGuide();return;}
     const info=e.target.closest('[data-wl-info]');if(info){const ex=logExercises().find(x=>x.id===info.dataset.wlInfo);if(ex)openGuide(ex);return;}
     const edit=e.target.closest('[data-wl-edit]');if(edit){const ex=logExercises().find(x=>x.id===edit.dataset.wlId);if(ex)fillLog(ex,cache.Carichi.find(x=>x.id===edit.dataset.wlEdit),true);return;}
-    const copy=e.target.closest('[data-wl-copy]');if(copy){const ex=logExercises().find(x=>x.id===copy.dataset.wlCopy);if(ex)fillLog(ex,priorRows(ex).filter(r=>logEngine.unitParts(r.unita_carico)).at(-1),false);return;}
+    const copy=e.target.closest('[data-wl-copy]');if(copy){const ex=logExercises().find(x=>x.id===copy.dataset.wlCopy);if(ex)fillLog(ex,priorRows(ex).filter(r=>logEngine.unitParts(r.unita_carico)&&logEngine.namesFor(ex).some(v=>logEngine.norm(v)===logEngine.norm(r.esercizio))).at(-1),false);return;}
     if(e.target.closest('[data-cut30-save-audit]')){e.preventDefault();saveAudit().catch(err=>toast('Audit: '+err.message));return;}
     if(e.target.closest('[data-cut30-confirm-plan]')){e.preventDefault();confirmPlan().catch(err=>toast('Conferma scheda: '+err.message));return;}
     if(e.target.closest('[data-cut30-refresh]')){e.preventDefault();refreshCloud();return;}
