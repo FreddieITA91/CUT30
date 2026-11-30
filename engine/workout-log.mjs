@@ -153,9 +153,11 @@ export function exerciseTrend(ex,rows,through,program,items){
   const comparable=!!identity&&kg.every(r=>{const u=unitParts(r.unita_carico);return u&&['kg macchina','kg per mano','kg totale'].includes(norm(u.type))&&!/^(non identificato|non specificato|corpo libero)$/i.test(u.equipment.trim());});
   const unclassified=eligible.filter(r=>readSetEffort(r.origine).tipo_serie==='non_specificata').length;
   const complete=eligible.length>0&&kg.length===eligible.length&&[...slots.values()].every(g=>g.length===1&&valid.includes(g[0]));
-  const volume=complete&&!mixed&&kg.length?Math.round(kg.reduce((s,r)=>s+Number(r.carico_kg)*Number(r.ripetizioni),0)*100)/100:null;
+  const observedVolume=complete&&kinds.size===1&&variants.size===1&&kg.length?Math.round(kg.reduce((s,r)=>s+Number(r.carico_kg)*Number(r.ripetizioni),0)*100)/100:null;
+  const observedKg=observedVolume!==null?Math.max(...kg.map(r=>Number(r.carico_kg))):null;
+  const volume=!mixed?observedVolume:null;
   const unit=kinds.size===1?[...kinds][0]:'';
-  points.push({date,program:sessionProgram,reps:eligible.reduce((s,r)=>s+Number(r.ripetizioni),0),kg:kg.length&&!mixed?Math.max(...kg.map(r=>Number(r.carico_kg))):null,unit,variant:variants.size===1?[...variants][0]:'',sets:eligible.length,mixed,volume,identity,comparable,unclassified,complete});
+  points.push({date,program:sessionProgram,reps:eligible.reduce((s,r)=>s+Number(r.ripetizioni),0),kg:kg.length&&!mixed?Math.max(...kg.map(r=>Number(r.carico_kg))):null,unit,variant:variants.size===1?[...variants][0]:'',sets:eligible.length,mixed,volume,observedVolume,observedKg,mixedIdentity:identities.size>1,identity,comparable,unclassified,complete});
  }
  return {points,conflicts};
 }
@@ -167,7 +169,7 @@ export function exerciseChartTrend(ex,rows,through,program,items){
  const seen=new Set();
  const tests=historicalTestRows(ex,rows,through,items).filter(r=>{if(seen.has(r.id))return false;seen.add(r.id);return true;});
  const testPoints=tests.map((r,i)=>({kind:'test',date:r.data,program:r.programma,variant:r.esercizio,unit:r.unita_carico||'unità non specificata',kg:Number(r.carico_kg),reps:Number(r.ripetizioni),sets:null,volume:null,plotValue:Math.round(Number(r.carico_kg)*Number(r.ripetizioni)*100)/100,comparable:false,testIndex:i+1}));
- const sessionPoints=sessions.points.map(p=>({...p,kind:'session',plotValue:p.volume}));
+ const sessionPoints=sessions.points.map(p=>({...p,kind:'session',plotValue:p.volume??p.observedVolume,plotKg:p.kg??p.observedKg,indicativeTotal:p.volume===null&&p.observedVolume!==null}));
  const points=[...testPoints,...sessionPoints].sort((a,b)=>a.date.localeCompare(b.date)||(a.kind===b.kind?0:a.kind==='test'?-1:1));
  return {points,conflicts:sessions.conflicts,latestSession:sessionPoints.at(-1)||null,testCount:testPoints.length,sessionCount:sessionPoints.length};
 }
