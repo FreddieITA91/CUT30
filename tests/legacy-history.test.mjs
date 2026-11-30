@@ -34,3 +34,14 @@ test('chart includes each historical test without merging variants or polluting 
  const only=exerciseChartTrend(bench,fixture.slice(0,2),date,'Upper A',items);
  assert.equal(only.latestSession,null);assert.equal(only.points.length,2);
 });
+
+test('chart preserves measured same-variant volume with inconsistent gym or equipment tags without enabling comparison',()=>{
+ const curl=items.find(e=>e.id==='curl');
+ const fixture=[1,2,3].map((n,i)=>({...row('curl'+n,'2026-05-04','Upper B','Curl con manubri',10,8,'allenante','kg per mano | palestra '+(i===2?'A':'B')+' | attrezzo non identificato'),numero_serie:n}));
+ const v=exerciseChartTrend(curl,fixture,date,'Upper A',items);
+ assert.equal(v.points.length,1);assert.equal(v.latestSession.plotValue,240);assert.equal(v.latestSession.plotKg,10);
+ assert.equal(v.latestSession.volume,null);assert.equal(v.latestSession.comparable,false);assert.equal(v.latestSession.indicativeTotal,true);
+ assert.equal(v.latestSession.reps,24);assert.equal(v.latestSession.sets,3);
+ const incompatible=fixture.map((r,i)=>i===2?{...r,unita_carico:'kg totale | palestra A | attrezzo non identificato'}:r);
+ assert.equal(exerciseChartTrend(curl,incompatible,date,'Upper A',items).latestSession.plotValue,null);
+});
