@@ -160,6 +160,18 @@ export function exerciseTrend(ex,rows,through,program,items){
  return {points,conflicts};
 }
 
+// Chart-only projection: test observations have an arithmetic kg × reps value,
+// but are NOT workout volume. Keep each variant/test separate, including same-day tests.
+export function exerciseChartTrend(ex,rows,through,program,items){
+ const sessions=exerciseTrend(ex,rows,through,program,items);
+ const seen=new Set();
+ const tests=historicalTestRows(ex,rows,through,items).filter(r=>{if(seen.has(r.id))return false;seen.add(r.id);return true;});
+ const testPoints=tests.map((r,i)=>({kind:'test',date:r.data,program:r.programma,variant:r.esercizio,unit:r.unita_carico||'unità non specificata',kg:Number(r.carico_kg),reps:Number(r.ripetizioni),sets:null,volume:null,plotValue:Math.round(Number(r.carico_kg)*Number(r.ripetizioni)*100)/100,comparable:false,testIndex:i+1}));
+ const sessionPoints=sessions.points.map(p=>({...p,kind:'session',plotValue:p.volume}));
+ const points=[...testPoints,...sessionPoints].sort((a,b)=>a.date.localeCompare(b.date)||(a.kind===b.kind?0:a.kind==='test'?-1:1));
+ return {points,conflicts:sessions.conflicts,latestSession:sessionPoints.at(-1)||null,testCount:testPoints.length,sessionCount:sessionPoints.length};
+}
+
 /* CUT30 3.9: advice is read-only, scoped to confirmed working sets and identified equipment. */
 const validWork=r=>!isHistoricalTest(r)&&readSetEffort(r.origine).tipo_serie==='allenante'&&r.carico_kg!==''&&r.carico_kg!=null&&Number.isFinite(Number(r.carico_kg))&&Number(r.carico_kg)>0&&Number.isInteger(Number(r.ripetizioni))&&Number(r.ripetizioni)>0;
 function identityOf(r){
