@@ -155,10 +155,10 @@
     const next=Math.max(0,...s.rows.map(r=>r.numero_segmento))+1;
     const field=(label,name,step='1')=>'<div class="field"><label>'+label+'</label><input name="'+name+'" type="number" step="'+step+'" min="'+(name==='pendenza_pct'?-30:0)+'"></div>';
     return '<section class="wl-cardio-log">'+
-      '<form id="cut30-cardio-form" class="stack"><div class="form-row"><div class="field"><label>Numero segmento</label><input name="numero_segmento" type="number" min="1" max="99" value="'+next+'" required></div><div class="field"><label>Attività</label><select name="modalita">'+cardioEngine.MODES.map(m=>'<option>'+h(m)+'</option>').join('')+'</select></div>'+
+      '<form id="cut30-cardio-form" class="stack" novalidate><div class="form-row"><div class="field"><label>Numero segmento</label><input name="numero_segmento" type="number" min="1" max="99" value="'+next+'" required></div><div class="field"><label>Attività</label><select name="modalita">'+cardioEngine.MODES.map(m=>'<option>'+h(m)+'</option>').join('')+'</select></div>'+
       '<div class="field"><label>Durata (min)</label><input name="durata_min" type="number" step="0.1" min="0.1" max="600" required></div>'+
-      field('Distanza (km)','distanza_km','0.001')+field('Velocità (km/h)','velocita_kmh','0.1')+field('Nuoto: secondi / 100 m','passo_sec_100m')+field('Tapis: pendenza (%)','pendenza_pct','0.1')+field('Calorie tracker','kcal_attive','0.1')+field('FC media (bpm)','fc_media')+field('FC max (bpm)','fc_max')+field('Passi tapis','passi_tapis')+
-      '</div><button class="btn" type="submit" '+(!connected()||selectedDate>localDate()?'disabled':'')+'>Salva segmento</button><p class="tiny muted">Lascia vuoti i dati non misurati. Per correggere un segmento usa lo stesso numero e conferma. I segmenti alimentano automaticamente durata, distanza e passi cardio. Non reinserirli alla chiusura.</p></form></section>';
+      field('Distanza (km)','distanza_km','0.001')+field('Velocità (km/h)','velocita_kmh','0.1')+'<div class="field"><label>Nuoto: passo / 100 m (m:ss)</label><input name="passo_sec_100m" type="text" inputmode="decimal" placeholder="2:34 o 2,34"></div>'+field('Tapis: pendenza (%)','pendenza_pct','0.1')+field('Calorie tracker','kcal_attive','0.1')+field('FC media (bpm)','fc_media')+field('FC max (bpm)','fc_max')+field('Passi tapis','passi_tapis')+
+      '</div><button class="btn" type="submit" '+(!connected()||selectedDate>localDate()?'disabled':'')+'>Salva segmento</button><p class="tiny" data-wl-cardio-feedback role="status" aria-live="polite"></p><p class="tiny muted">Lascia vuoti i dati non misurati. Per correggere un segmento usa lo stesso numero e conferma. I segmenti alimentano automaticamente durata, distanza e passi cardio. Non reinserirli alla chiusura.</p></form></section>';
   }
   async function submitCardio(form){
     if(!connected())throw new Error('Collega Google prima di salvare');
@@ -775,7 +775,12 @@
     e.preventDefault();e.stopImmediatePropagation();
     const form=e.target;
     if(form.dataset.pending==='1')return;
-    const isSet=!!form.dataset.wlForm;
+    const isSet=!!form.dataset.wlForm,isCardio=form.id==='cut30-cardio-form';
+    const cardioFeedback=(message,error=false)=>{const p=form.querySelector('[data-wl-cardio-feedback]');if(p){p.textContent=message;p.classList.toggle('wl-save-error',error);}};
+    if(isCardio){
+      if(!form.checkValidity()){const invalid=form.querySelector(':invalid');cardioFeedback('Verifica '+(invalid?.parentElement?.querySelector('label')?.textContent||'il campo')+': '+(invalid?.validationMessage||'valore non valido'),true);invalid?.focus();form.reportValidity();return;}
+      cardioFeedback('Salvataggio e verifica su Google Sheets…');const btn=form.querySelector('button[type="submit"]');if(btn){btn.disabled=true;btn.textContent='Salvataggio…';}
+    }
     if(isSet){
       captureLog(form);
       if(setSaving){showSetFeedback(form,'Salvataggio in corso. Attendi la verifica.',true);return;}
@@ -792,9 +797,11 @@
     const task=isSet?submitSet(form):form.id==='cut30-cardio-form'?submitCardio(form):Promise.resolve().then(()=>computeRecipe(form));
     Promise.resolve(task).catch(err=>{
       if(isSet)showSetFeedback(form,String(err.message||err),true);
+      if(isCardio)cardioFeedback(String(err.message||err),true);
       toast('CUT30: '+err.message);console.error('CUT30 Engine input:',err.message);
     }).finally(()=>{
       form.dataset.pending='0';
+      if(isCardio){const btn=form.querySelector('button[type="submit"]');if(btn){btn.disabled=!connected()||selectedDate>localDate();btn.textContent='Salva segmento';}const p=form.querySelector('[data-wl-cardio-feedback]');if(p&&!p.classList.contains('wl-save-error'))p.textContent='';}
       if(isSet){const button=form.querySelector('button[type="submit"]');if(button){button.disabled=form.dataset.wlDate>localDate();button.textContent='Salva serie';}
         // A background render may have replaced the old form while the request was pending.
         if(!setSaving)for(const live of document.querySelectorAll('.wl-set-form')){const btn=live.querySelector('button[type="submit"]');if(btn){btn.disabled=live.dataset.wlDate>localDate();btn.textContent='Salva serie';}}
@@ -857,7 +864,7 @@
   }
   async function init(){
     try{
-      [engine,recipeEngine,cardioEngine,learningEngine,planEngine,auditEngine]=await Promise.all([import('./engine/cut30.mjs'),import('./engine/recipes.mjs'),import('./engine/cardio-segments.mjs?v=3.12.0'),import('./engine/learning.mjs'),import('./engine/training-plan.mjs'),import('./engine/performance-audit.mjs')]);
+      [engine,recipeEngine,cardioEngine,learningEngine,planEngine,auditEngine]=await Promise.all([import('./engine/cut30.mjs'),import('./engine/recipes.mjs'),import('./engine/cardio-segments.mjs?v=3.13.6'),import('./engine/learning.mjs'),import('./engine/training-plan.mjs'),import('./engine/performance-audit.mjs')]);
       window.cut30RefreshPerformance=()=>loadCardio().then(()=>render()).catch(()=>{});
       [logEngine,flowEngine,muscleEngine]=await Promise.all([import('./engine/workout-log.mjs'),import('./engine/fitness-p0.mjs?v=3.12.0'),import('./engine/muscle-coverage.mjs')]);
       try{restEngine=await import('./engine/rest-timer.mjs?v=3.11.0');restNode();setInterval(tickRest,250);setInterval(tickLive,1000);document.addEventListener('visibilitychange',()=>{tickRest();if(document.visibilityState==='visible')holdRestWake();});}catch(err){console.warn('CUT30 timer recupero non disponibile',err);}

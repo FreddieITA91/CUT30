@@ -3,10 +3,23 @@ export const CARDIO_HEADERS=['id','data','programma','modalita','numero_segmento
 export const MODES=['tapis','piscina','cyclette','ellittica','camminata','corsa','altro'];
 const optional=(v,min,max,name,integer=false)=>{
   if(v===null||v===undefined||String(v).trim()==='')return null;
-  const n=Number(v);
+  const n=Number(typeof v==='string'?v.trim().replace(',','.'):v);
   if(!Number.isFinite(n)||n<min||n>max||(integer&&!Number.isInteger(n)))throw new Error(name+' non valido');
   return n;
 };
+// UI accepts mm:ss or mm,ss; persisted values remain integer seconds.
+export function parseSwimPace(v){
+  if(v===null||v===undefined||String(v).trim()==='')return null;
+  const raw=String(v).trim();
+  const match=raw.match(/^(\d{1,2})[:,.](\d{2})$/);
+  if(match){
+    const sec=Number(match[2]);
+    if(sec>=60)throw new Error('Andatura: i secondi devono essere da 00 a 59');
+    return optional(Number(match[1])*60+sec,1,3600,'Andatura',true);
+  }
+  if(!/^\d+$/.test(raw))throw new Error('Andatura non valida: usa m:ss (es. 2:34) o secondi interi');
+  return optional(raw,1,3600,'Andatura',true);
+}
 export function validateCardioSegment(input){
   const date=String(input.data||'');
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T12:00:00Z'))||new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)throw new Error('Data non valida');
@@ -18,7 +31,7 @@ export function validateCardioSegment(input){
   const out={id:'cardio-'+date.replaceAll('-','')+'-'+number,data:date,programma:String(input.programma||''),modalita:mode,numero_segmento:number,durata_min:duration,
     distanza_km:optional(input.distanza_km,0.001,500,'Distanza'),
     velocita_kmh:optional(input.velocita_kmh,0.1,150,'Velocità'),
-    passo_sec_100m:optional(input.passo_sec_100m,1,3600,'Andatura',true),
+    passo_sec_100m:parseSwimPace(input.passo_sec_100m),
     pendenza_pct:optional(input.pendenza_pct,-30,50,'Pendenza'),
     kcal_attive:optional(input.kcal_attive,0,10000,'Calorie'),
     fc_media:optional(input.fc_media,30,250,'FC media',true),
