@@ -40,11 +40,12 @@ function figure(shapes,x,sel){
  }
  return out+'</g>';
 }
-export function muscleMapSvg(ex){
+export function muscleMapSvg(ex,{compact=false}={}){
  const m=musclesFor(ex);if(!m||(!m.p.length&&!m.s.length))return '';
  const sel={p:m.p,s:m.s.filter(k=>!m.p.includes(k))};
  const names=k=>k.map(x=>LABELS[x]).join(', ');
- return '<figure class="mm-map"><svg viewBox="-4 0 218 222" role="img" aria-label="Muscoli coinvolti: primari '+names(sel.p)+(sel.s.length?'; secondari '+names(sel.s):'')+'">'+
-  figure(BACK,0,sel)+figure(FRONT,110,sel)+'</svg>'+
+ const svg='<svg viewBox="-4 0 218 222" role="img" aria-label="Muscoli coinvolti: primari '+names(sel.p)+(sel.s.length?'; secondari '+names(sel.s):'')+'">'+figure(BACK,0,sel)+figure(FRONT,110,sel)+'</svg>';
+ if(compact)return '<div class="mm-mini">'+svg+'<div class="mm-mini-txt"><span><i class="mm-dot mm-p"></i><b>'+names(sel.p)+'</b></span>'+(sel.s.length?'<span><i class="mm-dot mm-s"></i>'+names(sel.s)+'</span>':'')+'</div></div>';
+ return '<figure class="mm-map">'+svg+
   '<figcaption><span><i class="mm-dot mm-p"></i>Primari: '+names(sel.p)+'</span>'+(sel.s.length?'<span><i class="mm-dot mm-s"></i>Secondari: '+names(sel.s)+'</span>':'')+'</figcaption></figure>';
 }
