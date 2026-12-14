@@ -392,7 +392,7 @@
     restTimer=restEngine.startRecovery({exercise:ex,recordId:rec.id,date:rec.data,now:Date.now()});restAlerted=false;restDismissed=false;restCloseAt=0;
     paintRest();holdRestWake();
   }
-  let logEngine, flowEngine, muscleEngine, guideUrl=null;
+  let logEngine, flowEngine, muscleEngine, mapEngine=null, guideUrl=null;
   const logFeedback=new Map(),liveStarts=new Map();
   const liveKey=()=>JSON.stringify([state.prefs.sheetId,selectedDate,programFor(selectedDate)]);
   function liveData(items){
@@ -566,7 +566,7 @@
     const d=document.createElement('dialog');d.id='wl-guide';d.className='wl-guide';
     d.innerHTML='<div class="wl-guide-head"><div><span class="wl-kicker">TECNICA / '+h(ex.muscle)+'</span><h2>'+h(variant)+'</h2></div><button type="button" class="wl-info" data-wl-close aria-label="Chiudi guida">×</button></div>'+
       '<div class="wl-demo"><img src="'+h(g.frames[0])+'" alt="Posizione iniziale" referrerpolicy="no-referrer"><img src="'+h(g.frames[1])+'" alt="Posizione finale" referrerpolicy="no-referrer"><img class="wl-gif" alt="Dimostrazione GIF" hidden></div><small class="wl-demo-caption">Due posizioni dimostrative, non una ripresa continua. <a href="https://github.com/yuhonas/free-exercise-db" target="_blank" rel="noopener noreferrer">Fonte foto</a>.</small>'+
-      '<h3>Muscoli e obiettivo</h3><p>'+h(g.muscle)+' · '+h(ex.dose)+'</p><h3>Come eseguirlo</h3><p>'+h(g.technique)+'</p><h3>Come capire se lo fai bene</h3><p>'+h(g.feel)+'</p><h3>Recupero</h3><p>'+h(ex.rest)+'. Interrompi in caso di dolore acuto o perdita di controllo.</p>';
+      '<h3>Muscoli e obiettivo</h3>'+(mapEngine?mapEngine.muscleMapSvg(ex):'')+'<p>'+h(g.muscle)+' · '+h(ex.dose)+'</p><h3>Come eseguirlo</h3><p>'+h(g.technique)+'</p><h3>Come capire se lo fai bene</h3><p>'+h(g.feel)+'</p><h3>Recupero</h3><p>'+h(ex.rest)+'. Interrompi in caso di dolore acuto o perdita di controllo.</p>';
     document.body.append(d);d.addEventListener('close',()=>{if(document.querySelector('#wl-guide')===d){d.remove();if(guideUrl){URL.revokeObjectURL(guideUrl);guideUrl=null;}}});d.showModal();
     if(!matchMedia('(prefers-reduced-motion: reduce)').matches)logEngine.photoGif(g.frames).then(url=>{if(!d.isConnected){URL.revokeObjectURL(url);return;}guideUrl=url;const img=d.querySelector('.wl-gif');img.src=url;img.hidden=false;d.querySelector('.wl-demo').classList.add('gif-ready');}).catch(()=>{});
   }
@@ -867,6 +867,7 @@
       [engine,recipeEngine,cardioEngine,learningEngine,planEngine,auditEngine]=await Promise.all([import('./engine/cut30.mjs'),import('./engine/recipes.mjs'),import('./engine/cardio-segments.mjs?v=3.13.6'),import('./engine/learning.mjs'),import('./engine/training-plan.mjs'),import('./engine/performance-audit.mjs')]);
       window.cut30RefreshPerformance=()=>loadCardio().then(()=>render()).catch(()=>{});
       [logEngine,flowEngine,muscleEngine]=await Promise.all([import('./engine/workout-log.mjs'),import('./engine/fitness-p0.mjs?v=3.12.0'),import('./engine/muscle-coverage.mjs')]);
+      import('./engine/muscle-map.mjs?v=3.14.0').then(m=>{mapEngine=m;}).catch(err=>console.warn('CUT30 mappa muscolare non disponibile',err));
       try{restEngine=await import('./engine/rest-timer.mjs?v=3.11.0');restNode();setInterval(tickRest,250);setInterval(tickLive,1000);document.addEventListener('visibilitychange',()=>{tickRest();if(document.visibilityState==='visible')holdRestWake();});}catch(err){console.warn('CUT30 timer recupero non disponibile',err);}
       const originalRender=render;
       render=function(){const result=originalRender();if(result!==false)renderAddon();if(restEngine)paintRest();return result;};
