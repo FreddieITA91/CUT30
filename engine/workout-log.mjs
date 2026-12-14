@@ -223,3 +223,60 @@ export function workoutLiveSummary(items,done,elapsedSeconds){
  const seconds=pending.reduce((s,x)=>s+Math.max(0,Number(x.remaining)||0)*(40+(Number(x.restSeconds)||60)),0);
  return {remaining,next:pending[0]?.id||null,elapsedSeconds:Math.max(0,Math.floor(elapsedSeconds||0)),estimatedMinutes:Math.ceil(seconds/60)};
 }
+
+/* CUT30 3.16: daily target with double progression. Read-only suggestion; never writes data.
+   Load increases only after every planned working set reached the top of the rep range with margin
+   (RIR>=2 / RPE<=8), or twice in a row at the top when effort was not recorded. */
+const STEP_RULES={'kg per mano':kg=>kg<10?1:2,'kg macchina':kg=>kg<50?2.5:5,'kg totale':kg=>kg<40?2.5:5};
+export function loadStep(type,kg){const f=STEP_RULES[norm(type)];return f?f(Number(kg)||0):2.5;}
+const e1rm=(kg,reps)=>kg*(1+reps/30);
+const effortOf=r=>readSetEffort(r.origine);
+const isHard=r=>{const e=effortOf(r);return e.rir!=null&&e.rir!==''&&Number(e.rir)<=1||e.rpe!=null&&e.rpe!==''&&Number(e.rpe)>=9;};
+const hasEffort=r=>{const e=effortOf(r);return e.rir!=null&&e.rir!==''||e.rpe!=null&&e.rpe!=='';};
+const isEasy=r=>{const e=effortOf(r);return e.rir!=null&&e.rir!==''&&Number(e.rir)>=2||e.rpe!=null&&e.rpe!==''&&Number(e.rpe)<=8;};
+export function sessionTarget(ex,current,history,through){
+ const range=repTarget(ex),planned=Number(ex?.sets)||0;if(!range||planned<1)return null;
+ const [lo,hi]=range;
+ const today=cleanWork(current.filter(r=>r.data===through)),past=cleanWork(history.filter(r=>r.data<through));
+ const ref=today.at(-1)||past.at(-1),id=identityOf(ref);if(!id)return null;
+ const byDay=new Map();
+ for(const r of past.filter(r=>identityOf(r)===id)){const k=JSON.stringify([r.data,r.programma||'']);if(!byDay.has(k))byDay.set(k,[]);byDay.get(k).push(r);}
+ const sessions=[...byDay.values()];if(!sessions.length)return null;
+ const last=sessions.at(-1),prev=sessions.at(-2)||null,type=unitParts(last[0].unita_carico).type;
+ const kg=Math.max(...last.map(r=>Number(r.carico_kg))),top=last.filter(r=>Number(r.carico_kg)===kg);
+ const reps=r=>Number(r.ripetizioni),vol=rs=>round1(rs.reduce((s,r)=>s+Number(r.carico_kg)*reps(r),0));
+ const step=loadStep(type,kg),known=top.filter(hasEffort);
+ const atTop=rs=>rs.length>=planned&&rs.every(r=>reps(r)>=hi);
+ const prevTop=prev?prev.filter(r=>Number(r.carico_kg)===kg):[];
+ const margin=known.length===top.length?top.every(isEasy):known.length?false:null;
+ const checks=[
+  {key:'complete',label:Math.min(top.length,planned)+'/'+planned+' serie allenanti al carico massimo',ok:top.length>=planned},
+  {key:'top',label:'Tutte a '+hi+'+ ripetizioni (limite alto)',ok:top.length>0&&top.every(r=>reps(r)>=hi)},
+  {key:'margin',label:margin===null?'RIR/RPE non registrati: servono 2 sedute di fila al limite alto':'Margine RIR ≥2 / RPE ≤8',ok:margin===null?atTop(prevTop):margin},
+  {key:'nohard',label:'Nessuna serie a cedimento (RIR 0–1 / RPE ≥9)',ok:!last.some(isHard)}
+ ];
+ const below=top.filter(r=>reps(r)<lo).length;
+ let action,newKg=kg,setReps,reason;
+ if(last.some(isHard)&&below>0||below>=Math.ceil(planned/2)){
+  action='reduce';newKg=Math.max(step,Math.floor(kg*.95/step)*step);if(newKg>=kg)newKg=Math.max(0,kg-step);
+  setReps=Array(planned).fill(lo);reason='Ultima seduta sotto il range o a cedimento: carico ridotto di circa 5% per tornare nel range con tecnica pulita.';
+ }else if(checks.every(c=>c.ok)){
+  action='increase';newKg=round1(kg+step);
+  const best=Math.max(...top.map(r=>e1rm(kg,reps(r))));const fit=Math.round(30*(best/newKg-1));
+  setReps=Array(planned).fill(Math.max(lo,Math.min(hi,fit)));
+  reason='Pronto ad aumentare: +'+step+' kg (incremento minimo per '+type+'). Ripetizioni stimate dal massimale teorico, mantieni 2 RIR. Il totale può scendere: si riparte più in basso nel range e lo si recupera nelle sedute successive.';
+ }else if(last.some(isHard)){
+  action='hold';setReps=Array.from({length:planned},(_,i)=>Math.max(lo,Math.min(hi,reps(top[i]||top.at(-1)))));
+  reason='Ultima seduta molto faticosa: ripeti le stesse ripetizioni allo stesso carico prima di progredire.';
+ }else{
+  action='reps';setReps=Array.from({length:planned},(_,i)=>Math.max(lo,Math.min(hi,reps(top[i]||top.at(-1))+1)));
+  reason=top.every(r=>reps(r)>=hi)?'Limite alto raggiunto: conferma con RIR ≥2 (o una seconda seduta) prima di aumentare il carico.':'Stesso carico, +1 ripetizione per serie fino a '+hi+'. Al limite alto in tutte le serie con margine si aumenta il carico.';
+ }
+ const sets=setReps.map((r,i)=>({set:i+1,kg:newKg,reps:r}));
+ const volume=round1(sets.reduce((s,x)=>s+x.kg*x.reps,0)),lastVolume=vol(last);
+ const doneRows=today.filter(r=>identityOf(r)===id),doneVolume=vol(doneRows);
+ const next=sets.find(x=>!doneRows.some(r=>Number(r.numero_serie)===x.set))||null;
+ return {action,ready:action==='increase',unit:type,step,lastKg:kg,kg:newKg,range,sets,volume,lastVolume,lastDate:last[0].data,
+  deltaPct:lastVolume?Math.round((volume/lastVolume-1)*100):null,checks,reason,
+  done:{sets:doneRows.length,setNumbers:doneRows.map(r=>Number(r.numero_serie)),volume:doneVolume,pct:volume?Math.round(doneVolume/volume*100):0},next,source:last.at(-1)};
+}

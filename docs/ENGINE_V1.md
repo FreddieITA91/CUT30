@@ -96,3 +96,11 @@ Mappa muscolare e grafico storico accorpati in un unico riquadro (~84 px su mobi
 
 ## Riquadri solo se calcolabili (3.15.3)
 Nella scheda espansa "Prossima serie" compare solo se esiste un riferimento calcolato (`workoutInsights().advice`), "Fatica / Recupero" solo se la fatica è valutabile (RIR/RPE o andamento disponibili), "Record" solo se esiste un record. Se nessuno è calcolabile la sezione non viene mostrata; un solo riquadro occupa l'intera larghezza. Riquadro mappa + grafico portato a ~102 px su mobile (+20%): sagoma 64 px, grafico viewBox 340×90.
+
+## Obiettivo di carico giornaliero (3.16)
+`sessionTarget(ex, oggi, storico, data)` in `engine/workout-log.mjs`, sola lettura. Usa le sole serie allenanti valide dello stesso esercizio/variante, unità, palestra e attrezzo identificato (stessa identità dei consigli 3.9), raggruppate per seduta; il range ripetizioni viene dalla dose del catalogo. Doppia progressione:
+- **Aumenta carico** se l'ultima seduta ha tutte le serie previste al carico massimo, tutte al limite alto del range, senza serie a cedimento e con margine RIR ≥2 / RPE ≤8; se RIR/RPE non sono registrati servono due sedute consecutive al limite alto. Incremento minimo per unità: kg per mano 1 kg (<10 kg) o 2 kg; kg macchina 2,5 (<50) o 5; kg totale 2,5 (<40) o 5. Ripetizioni stimate con e1RM (Epley) dell'ultima seduta, nel range.
+- **+1 ripetizione** per serie allo stesso carico, fino al limite alto.
+- **Consolida** (stesse ripetizioni) se l'ultima seduta ha serie a cedimento ma nel range.
+- **Riduci carico** (~−5% arrotondato allo step, ripetizioni al limite basso) se metà delle serie è sotto il range o c'è cedimento sotto il range.
+Uscita: serie con kg × ripetizioni, totale giornaliero (Σ kg × reps nell'unità registrata, per mano per i manubri), variazione % rispetto all'ultima seduta, criteri di prontezza (✓/✗), avanzamento di oggi e prossima serie. Nella scheda espansa sostituisce "Prossima serie" (che resta solo come ripiego senza obiettivo); il pulsante "Usa Sn" compila serie, kg e ripetizioni. Nessun obiettivo senza attrezzo identificato, senza range ripetizioni (esercizi a tempo) o senza storico. Test: `tests/session-target.test.mjs` e `tests/save-series-bridge.test.mjs`.
