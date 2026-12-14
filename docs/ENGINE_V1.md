@@ -90,3 +90,6 @@ Modulo `engine/muscle-map.mjs`, solo presentazione: nessun dato scritto su Sheet
 
 ## Layout scheda esercizio espansa (3.15)
 Ordine: riga visiva (mappa muscolare compatta a sinistra, grafico storico ridimensionato a destra; per esercizi a tempo solo la mappa), riquadri Prossima serie e Fatica/Recupero (due colonne compatte anche su mobile), indicatore serie, modulo di registrazione serie e spunta manuale, poi confronto Ultima seduta / Questa seduta e test storici. Il modulo di inserimento sta quindi subito sopra l'elenco dello storico e delle serie registrate. Solo HTML/CSS: logica di salvataggio, validazione e dati invariati.
+
+## Riquadro mappa + grafico compatto (3.15.2)
+Mappa muscolare e grafico storico accorpati in un unico riquadro (~84 px su mobile, circa il 40% del precedente). Grafico ridotto (viewBox 340×64, sole righe 0 e massimo), volume, carico max, ripetizioni e serie su due righe sopra le barre. Rimossi la nota esplicativa sotto il grafico e l'elenco testuale dei test: la spiegazione resta nel tooltip del riquadro e di ogni barra (T = test storico, tratteggio = indicativo, grigio = non aggregabile). Legenda nomi muscoli visibile nella guida e per esercizi a tempo; nel riquadro compatto restano colori e tooltip.
