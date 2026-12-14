@@ -93,3 +93,6 @@ Ordine: riga visiva (mappa muscolare compatta a sinistra, grafico storico ridime
 
 ## Riquadro mappa + grafico compatto (3.15.2)
 Mappa muscolare e grafico storico accorpati in un unico riquadro (~84 px su mobile, circa il 40% del precedente). Grafico ridotto (viewBox 340×64, sole righe 0 e massimo), volume, carico max, ripetizioni e serie su due righe sopra le barre. Rimossi la nota esplicativa sotto il grafico e l'elenco testuale dei test: la spiegazione resta nel tooltip del riquadro e di ogni barra (T = test storico, tratteggio = indicativo, grigio = non aggregabile). Legenda nomi muscoli visibile nella guida e per esercizi a tempo; nel riquadro compatto restano colori e tooltip.
+
+## Riquadri solo se calcolabili (3.15.3)
+Nella scheda espansa "Prossima serie" compare solo se esiste un riferimento calcolato (`workoutInsights().advice`), "Fatica / Recupero" solo se la fatica è valutabile (RIR/RPE o andamento disponibili), "Record" solo se esiste un record. Se nessuno è calcolabile la sezione non viene mostrata; un solo riquadro occupa l'intera larghezza. Riquadro mappa + grafico portato a ~102 px su mobile (+20%): sagoma 64 px, grafico viewBox 340×90.

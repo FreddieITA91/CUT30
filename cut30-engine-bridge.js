@@ -408,8 +408,13 @@
   function insightPanel(i,hasHistoricalTests=false){
     const a=i.advice,p=i.records;
     const fmt=v=>v==null?'—':h(v);
-    return '<section class="wl-insights"><div><small>PROSSIMA SERIE</small><b>'+(a?fmt(a.kg)+' kg × '+fmt(a.reps)+' reps (riferimento)':(hasHistoricalTests?'Test storico disponibile':'Nessun riferimento comparabile'))+'</b><small>'+h(a?.reason||(hasHistoricalTests?'Test non comparabile: identifica attrezzo e unità e registra una serie allenante.':'Identifica attrezzo e registra una serie allenante.'))+'</small>'+(a?'<button class="btn btn-quiet btn-sm" type="button" data-wl-advice>Usa riferimento</button>':'')+'</div><div><small>FATICA / RECUPERO</small><b>'+h(i.fatigue)+'</b><small>'+ (i.fatigue==='elevata'?'Allunga il recupero, non forzare.':i.fatigue==='non valutabile'?'Inserisci RIR o RPE per migliorare la stima.':'Indicazione dalle serie registrate, non misura del recupero fisiologico.')+'</small></div>'+(p?'<div class="wl-pr"><small>RECORD · stesso attrezzo</small><b>'+fmt(p.kg)+' kg · '+fmt(p.reps)+' reps · '+fmt(p.volume)+' kg×reps</b><small>e1RM: '+fmt(p.e1rm)+' kg (stima, max 10 reps)'+(i.improved.length?' · Nuovo record: '+h(i.improved.map(k=>({kg:'carico',reps:'ripetizioni',volume:'volume',e1rm:'e1RM'})[k]).join(', ')):'')+'</small></div>':'')+'</section>';
+    // Show only cards that carry a computed value: no placeholder 'non valutabile' / 'nessun riferimento'.
+    const cards=(a?'<div><small>PROSSIMA SERIE</small><b>'+fmt(a.kg)+' kg × '+fmt(a.reps)+' reps (riferimento)</b><small>'+h(a.reason||'')+'</small><button class="btn btn-quiet btn-sm" type="button" data-wl-advice>Usa riferimento</button></div>':'')+
+      (i.fatigue&&i.fatigue!=='non valutabile'?'<div><small>FATICA / RECUPERO</small><b>'+h(i.fatigue)+'</b><small>'+(i.fatigue==='elevata'?'Allunga il recupero, non forzare.':'Indicazione dalle serie registrate, non misura del recupero fisiologico.')+'</small></div>':'')+
+      (p?'<div class="wl-pr"><small>RECORD · stesso attrezzo</small><b>'+fmt(p.kg)+' kg · '+fmt(p.reps)+' reps · '+fmt(p.volume)+' kg×reps</b><small>e1RM: '+fmt(p.e1rm)+' kg (stima, max 10 reps)'+(i.improved.length?' · Nuovo record: '+h(i.improved.map(k=>({kg:'carico',reps:'ripetizioni',volume:'volume',e1rm:'e1RM'})[k]).join(', ')):'')+'</small></div>':'');
+    return cards?'<section class="wl-insights">'+cards+'</section>':'';
   }
+
   const logDrafts=new Map(), logOpen=new Set(), sessionDrafts=new Map(), disclosureState=new Set(), cardioDrafts=new Map();
   const disclosureKey=id=>JSON.stringify([state.prefs.sheetId,selectedDate,programFor(selectedDate),id]);
   const disclosureOpen=id=>disclosureState.has(disclosureKey(id));
@@ -436,7 +441,7 @@
     if(!loadReady())return '<p class="wl-trend-empty">'+(!connected()?'Storico non sincronizzato · collega Google':loadFailure?'Storico non disponibile':'Caricamento andamento storico…')+'</p>';
     const data=logEngine.exerciseChartTrend(ex,cache.Carichi,selectedDate,programFor(selectedDate),items),pts=data.points;
     if(!pts.length)return '<p class="wl-trend-empty">Grafico disponibile dalla prima misurazione di carico e ripetizioni.</p>';
-    const latest=pts.at(-1),first=pts[0],session=data.latestSession,W=340,H=64,L=30,R=336,T=4,B=50;
+    const latest=pts.at(-1),first=pts[0],session=data.latestSession,W=340,H=90,L=30,R=336,T=5,B=74;
     const hasNumeric=pts.some(p=>p.plotValue!==null),max=Math.max(1,...pts.map(p=>p.plotValue??0)),step=10**Math.floor(Math.log10(max)),scale=Math.ceil(max/step*2)/2*step;
     const bars=logEngine.categoricalBars(pts,L,R),y=v=>B-(B-T)*v/scale;
     const n=v=>Number(v.toFixed(2)),fmt=v=>v==null?'—':Number(v).toLocaleString('it-IT',{maximumFractionDigits:2}),short=d=>d.slice(8,10)+'/'+d.slice(5,7);
@@ -447,7 +452,7 @@
     }).join('');
     const axes=(hasNumeric?[0,1]:[]).map(v=>'<line x1="'+L+'" x2="'+R+'" y1="'+n(y(v*scale))+'" y2="'+n(y(v*scale))+'" stroke="#434348" stroke-width=".6"/>'+(v?'<text x="26" y="'+n(y(v*scale)+4)+'" text-anchor="end">'+fmt(v*scale)+'</text>':'')).join('');
     const stride=Math.max(1,Math.ceil(bars.length/5));
-    const dates=bars.filter((p,i)=>i===0||i===bars.length-1||i%stride===0&&i<bars.length-1&&bars.length-1-i>=stride).map(p=>'<text x="'+n(p.x)+'" y="62" text-anchor="middle"'+(p.kind==='test'?' fill="#f0bd69"':'')+'>'+(p.kind==='test'?'T'+p.testIndex+' ':'')+short(p.date)+'</text>').join('');
+    const dates=bars.filter((p,i)=>i===0||i===bars.length-1||i%stride===0&&i<bars.length-1&&bars.length-1-i>=stride).map(p=>'<text x="'+n(p.x)+'" y="86" text-anchor="middle"'+(p.kind==='test'?' fill="#f0bd69"':'')+'>'+(p.kind==='test'?'T'+p.testIndex+' ':'')+short(p.date)+'</text>').join('');
     const unit=session?.unit==='kg per mano'?'per mano':session?.unit==='kg macchina'?'carico macchina':session?.unit==='kg totale'?'carico totale':'unità dichiarata';
     const stats=session?'<div class="wl-volume-head"><strong data-volume="'+h(session.plotValue??'')+'">'+fmt(session.plotValue)+' <small>kg × reps</small></strong><small>Ultimo volume · '+h(unit)+(session.indicativeTotal?' · totale indicativo, palestre/attrezzi diversi':session.plotValue===null?' · volume non aggregabile':'')+(session.date===selectedDate&&!isDone(selectedDate)?' · seduta in corso':'')+'</small></div>':'<p class="tiny muted">Solo test disponibili: volume di seduta non registrato.</p>';
     const sessionStats=session?'<div class="wl-volume-stats"><span>Carico max <b>'+fmt(session.plotKg)+' kg</b></span><span>Ripetizioni <b>'+session.reps+'</b></span><span>Serie <b>'+session.sets+'</b></span></div>':'';
