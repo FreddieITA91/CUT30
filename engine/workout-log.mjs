@@ -125,7 +125,7 @@ export function nextSessionSet(rows){
 export function exerciseTrend(ex,rows,through,program,items){
  const days=new Map(),validDate=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+'T12:00:00Z'));
  for(const r of rows){
-  if(!measured(r)||!validDate(r.data)||r.data>through||isHistoricalTest(r)||resolveExercise(r.esercizio,items)?.id!==ex.id)continue;
+  if(!r?.id||!validDate(r.data)||r.data>through||isHistoricalTest(r)||resolveExercise(r.esercizio,items)?.id!==ex.id)continue;
   const n=Number(r.numero_serie);if(!Number.isInteger(n)||n<1)continue;
   const key=JSON.stringify([r.data,r.programma||'']);if(!days.has(key))days.set(key,new Map());
   const slots=days.get(key);if(!slots.has(n))slots.set(n,[]);slots.get(n).push(r);
@@ -144,6 +144,7 @@ export function exerciseTrend(ex,rows,through,program,items){
   if(!valid.length)continue;
   const eligible=valid.filter(r=>readSetEffort(r.origine).tipo_serie!=='riscaldamento');
   const kg=eligible.filter(r=>r.carico_kg!==''&&r.carico_kg!=null&&Number.isFinite(Number(r.carico_kg))&&Number(r.carico_kg)>=0);
+  if(!kg.length)continue; // no measured load in this session: never invent a point
   const kinds=new Set(kg.map(r=>norm(unitParts(r.unita_carico)?.type||r.unita_carico||'non specificato')));
   const variants=new Set(kg.map(r=>norm(r.esercizio)));
   // Mixed units/variants must not be silently aggregated as one maximum.
